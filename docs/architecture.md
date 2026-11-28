@@ -24,11 +24,13 @@ NEKOPLAY 是一份 Kotlin + Compose Multiplatform 代码运行在三大平台（
 | 层 | 核心模块 | 依赖方向 |
 |---|---|---|
 | `core` | `Plat` / `PlatImpl`、`AppGraph`、`Version`、`Hash`（MD5 + 原子写盘）、`Features`（5 大关联功能集群）、`Backup`（可选 AES-256 加密）、`Updater`、`Perf`、`Debug` | 无 |
-| `data` | `SourceApi`（音源统一调用层，原 `Ncm`）、`Plugin` / `Plugins` / `PluginSubs`（QuickJS API v2）、`Store`、`LocalLib`、`LocalMusic`、`Dav`、`Download`、`Stats`（异步防抖原子落盘） | `core` |
+| `data` | `SourceApi`（音源统一调用层，原 `Ncm`）、`Plugin` / `Plugins` / `PluginSubs` / `PluginBridge`（QuickJS 插件接口 v3）、`Store`、`LocalLib`、`LocalMusic`、`Dav`、`Download`、`Stats`（异步防抖原子落盘） | `core` |
 | `player` | `Engine` / `EngineQueue`（随机历史栈、FM、缓存检索）、`EngineScrub`（`@feature scrub` 插件槽位）、`Fx`、`Sleep`、`Lrc`、`DeskLyric` | `core`、`data` |
 | `ui` | `ui/Motion` / `ui/MotionEasings`（简单/高级分层 + `@type motion` 剥离）、`ui/InputBus`、`ui/RootNav`、`ui/components/`、`ui/player/`、`ui/screens/`、`ui/settings/` | 全部 |
 
-## 插件体系（Plugin API v2）
+## 插件体系（Plugin API v3）
+
+- 原则：新功能默认做成插件；本体只提供稳定的通用能力（播放控制、曲库读取、界面请求、定时器、入口 / 菜单挂载点、页面控件），能力名登记在 `PluginBridge.FEATURES`，只增不减，插件用 `nk.host.has()` 探测。
 
 - 本体不内置任何在线音源，官方插件托管于独立 MIT 仓库 `acnekot/NEKOPLAY_PLUGINS`。
 - 划分四大插件类型：`source`（音源）、`feature`（功能槽位，如 `coverflow` / `scrub`）、`page`（声明式原生页）、`motion`（外置动效引擎，如瀑布入场与长留尾缓动）。

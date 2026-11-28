@@ -88,6 +88,9 @@ import java.util.Calendar
         if (Features.on("dl")) item { val dls by Downloads.items.collectAsState(); ListRow({ IconCover(NIcons.download, 56.dp) }, "本地下载", "${two(dls.size)} 首") { nav.push(Page.DlList) } }
         if (Features.on("stats")) item { ListRow({ IconCover(NIcons.chart, 56.dp) }, "听歌统计", "本机的播放次数和时长") { nav.push(Page.Stats) } }
         if (Features.on("local")) item { val loc by LocalMusic.list.collectAsState(); ListRow({ IconCover(NIcons.disc, 56.dp) }, "本地音乐", if (loc.isEmpty()) "扫描手机 / 电脑里的歌" else "${two(loc.size)} 首") { nav.push(Page.Local) } }
+        PluginBridge.entries("nav").forEach { e ->
+            item(key = "pe_${e.pid}_${e.id}") { ListRow({ IconCover(pluginIcon(e.icon), 56.dp) }, e.title, Plugins.nameOf(e.pid)) { nav.push(Page.PluginPage(e.pid, e.route)) } }
+        }
         if (Features.on("davmusic")) item { ListRow({ IconCover(NIcons.cloud, 56.dp) }, "WebDAV 音乐", if (DavMusic.ready) "浏览网盘里的歌" else "填好地址后直接播放网盘里的歌") { nav.push(Page.Dav) } }
         // 本机的喜欢和歌单：不需要账号
         item {

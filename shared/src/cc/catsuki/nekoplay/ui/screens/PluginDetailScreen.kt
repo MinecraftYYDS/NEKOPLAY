@@ -20,8 +20,9 @@ private val PERM_NAMES = linkedMapOf(
     "network" to "联网：访问插件自己用到的网络服务",
     "storage" to "本地存储：保存插件的设置和缓存",
     "lan" to "局域网：访问本机或局域网里的地址（如自建服务器、本地模型）",
-    "player.control" to "播放控制：切歌、暂停、调整播放速度",
-    "library.read" to "读取曲库：歌单数量、播放历史等概况",
+    "player.read" to "读取播放状态：当前歌曲、播放进度和播放队列",
+    "player.control" to "播放控制：播放、暂停、切歌、跳转进度、替换播放列表",
+    "library.read" to "读取曲库：歌单列表、喜欢的歌和播放历史",
     "sensor.tilt" to "重力感应：读取手机倾斜角度做视差效果",
     "ui.sidebar" to "界面：临时收起侧栏",
     "motion.profile" to "动效：替换界面的动画曲线与转场",
@@ -54,7 +55,7 @@ private val PERM_NAMES = linkedMapOf(
     val minHost = inst?.minHost ?: item?.minHost.orEmpty()
     val perms = inst?.permissions ?: item?.permissions.orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
     val upd = inst != null && item != null && PluginSubs.newer(item.version, inst.version)
-    val tooOld = minHost.isNotEmpty() && PluginSubs.newer(minHost, APP_VERSION)
+    val tooOld = (minHost.isNotEmpty() && PluginSubs.newer(minHost, APP_VERSION)) || (inst?.apiVersion ?: item?.api ?: 1) > PluginBridge.API
     var busy by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<String?>(null) }
     fun install() {
@@ -145,7 +146,9 @@ private val PERM_NAMES = linkedMapOf(
                 }
             }
         }
-        val caps = inst?.let { s -> CAP_NAMES.filterKeys { s.has(it) }.values.map { tr(it) } }.orEmpty()
+        val caps = inst?.let { s -> CAP_NAMES.filterKeys { s.has(it) }.values.map { tr(it) } +
+            PluginBridge.entriesOf(s).map { "${tr("入口")}：${it.title}" } + PluginBridge.actionsOf(s).map { "${tr("菜单")}：${it.title}" } +
+            listOfNotNull(if (s.background) tr("常驻后台") else null) }.orEmpty()
         if (caps.isNotEmpty()) item {
             Column(Modifier.padding(top = 26.dp)) {
                 TagRow("CAPABILITIES", 12.dp); Spacer(Modifier.height(10.dp))

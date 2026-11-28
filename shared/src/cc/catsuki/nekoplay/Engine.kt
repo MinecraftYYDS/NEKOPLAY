@@ -246,7 +246,7 @@ object Engine {
                     state.value = state.value.copy(loading = false, format = s.format, kbps = s.kbps, cached = false)
                 }
                 position.value = startAt
-                Plugins.emitEvent("onTrackChange", org.json.JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album))
+                Plugins.emitEvent("onTrackChange", PluginBridge.trackJson(t))
                 if (state.value.want && audio.isPlaying) startRampIn()
                 prefetchNext()
                 Store.saveQueue(state.value.queue, i, startAt)

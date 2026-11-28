@@ -1,6 +1,6 @@
-# NEKOPLAY 插件接口（Plugin API v2）
+# NEKOPLAY 插件接口（Plugin API v3）
 
-NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展。在线音源、功能扩展、声明式页面与特色动效引擎均以 **JS 插件** 形式运行在跨端内置的 QuickJS 环境中（Android / Windows / macOS / Linux / iOS 一致），通过宿主注入的 `nk` 对象与系统交互。
+NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展。**新功能默认用插件实现**：本体只提供稳定、通用的积木（播放控制、曲库读取、界面请求、定时器、入口与菜单挂载点、页面控件），只有确实需要原生能力的功能才改本体。在线音源、功能扩展、声明式页面与特色动效引擎均以 **JS 插件** 形式运行在跨端内置的 QuickJS 环境中（Android / Windows / macOS / Linux / iOS 一致），通过宿主注入的 `nk` 对象与系统交互。
 
 ---
 
@@ -29,15 +29,89 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 // @permissions player.control, storage
 // @author 你的名字
 // @desc 一句话说明
-// @api 2
+// @api 3                                    // 插件接口版本，新插件写 3
+// @background true                          // 可选：常驻插件，App 启动时就运行（定时任务、后台记录）
 // @search track,album,artist,playlist,user,lyric   // 仅 source 插件：支持的搜索类型
 ```
 
 ### 权限声明与守门（`@permissions`）
-- 常用权限：`network`、`lan`、`storage`、`library.read`、`player.control`、`sensor.tilt`、`ui.sidebar`、`motion.profile`。
+- 常用权限：`network`、`lan`、`storage`、`player.read`、`player.control`、`library.read`、`sensor.tilt`、`ui.sidebar`、`motion.profile`。
 - **联网（`network`）**：`@api 2` 插件（含音源插件）必须声明 `network` 才能使用 `nk.http`，未声明时请求会被宿主拦截。`@api 1` 旧脚本保持兼容：音源插件或未写 `@permissions` 的脚本默认允许联网。
 - **本机 / 局域网（`lan`）**：`@api 2` 插件访问 `localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`*.local` 等地址时需额外声明 `lan`（如连接自建音乐服务器的插件）。宿主只检查 URL 里直接写的地址，不做 DNS 解析。
 - **调用与响应上限**：单次插件方法调用超时为 60 秒（`myPlaylists` / `playlist` / `cloud` 为 120 秒，`login*` 为 180 秒）；`nk.http` 文本响应上限 8MB、`binary: true` 二进制响应上限 32MB。
+
+---
+
+## 接口版本与兼容规则
+
+| 规则 | 说明 |
+|---|---|
+| `@api` | 插件用到的接口版本。高于本体支持的版本时，本体拒绝导入并提示更新；订阅里的插件显示「需要更新 NEKOPLAY」 |
+| `@minHost` | 插件要求的最低本体版本，和 `@api` 同时检查 |
+| 只增不减 | 同一个大版本内，本体只会新增能力，不会删除或改变已有能力的含义；旧插件不用改 |
+| 能力探测 | 插件用 `nk.host.has('名字')` 判断本体有没有某个能力，没有就降级或提示，不要靠版本号猜 |
+
+`nk.host.has` 可查询的能力名（新能力会继续往后加）：
+
+| 分类 | 能力名 |
+|---|---|
+| 播放 | `player.read`、`player.control` |
+| 曲库 | `library.read` |
+| 界面 | `ui.toast`、`ui.open`、`ui.openUrl`、`ui.refresh`、`page.route` |
+| 挂载点 | `entries.nav`、`entries.home`、`actions.track` |
+| 事件 | `events.track`、`events.play`、`events.like` |
+| 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
+| 其它 | `timer`、`lyric.transform` |
+
+### 什么时候需要改本体
+- **用插件做**：新页面、设置页、工具、统计、和第三方服务对接、歌词处理、播放列表生成、菜单里的新动作、定时任务。
+- **改本体**：需要新的原生能力（新的系统接口、音频处理、新的界面挂载点或控件）。改的时候按上面的规则加一个能力名，之后同类功能就都能用插件做了。
+
+---
+
+## 挂载点（API v3）
+
+在注册对象里声明，本体启动插件后会记住，插件没在运行时入口也照常显示。
+
+```js
+nk.registerFeature({
+  // 入口：出现在侧栏（手机在曲库页）或主页「发现」卡片里，点了打开插件页面
+  entries: [{ id: 'later', title: '稍后再听', icon: 'clock', where: ['nav'], route: 'later' }],
+  // 曲目菜单动作：列表长按、播放页「更多」里多出一项，点了调 onAction(id, { track })
+  actions: [{ id: 'add', title: '稍后再听' }],
+  render(ctx) { /* ctx.route 是入口里的 route，默认等于入口 id */ },
+  async onAction(action, payload) { /* … */ },
+});
+```
+
+| 字段 | 说明 |
+|---|---|
+| `entries[].where` | `nav`（默认）：桌面 / 平板侧栏、手机曲库页；`home`：主页「发现」卡片 |
+| `entries[].icon` | 内置图标名：`home` `library` `search` `radio` `chart` `disc` `heart` `clock` `moon` `cloud` `download` `user` `gear` `image` `comment` `queue` `play` `folder` `send` `plus`；也可以直接给一段图标路径数据（与内置图标同格式） |
+| `entries[].route` | 打开页面时放进 `ctx.route`，一个插件可以有多个入口、各自对应不同页面 |
+| `actions[].where` | 目前只有 `track`（默认） |
+
+## 宿主能力（API v3）
+
+| 接口 | 权限 | 说明 |
+|---|---|---|
+| `nk.player.state()` | `player.read` 或 `player.control` | `{ playing, loading, index, mode, position, queueSize, track }` |
+| `nk.player.queue()` | `player.read` 或 `player.control` | 当前播放队列（最多 500 首） |
+| `nk.player.play()` / `pause()` / `toggle()` / `next()` / `prev()` / `seek(ms)` | `player.control` | 播放控制 |
+| `nk.player.playTracks(tracks, start?, shuffle?)` | `player.control` | 用这些歌替换播放列表并开始播放 |
+| `nk.player.enqueue(track, next?)` | `player.control` | 加入队列；`next: true` 时作为下一首 |
+| `nk.library.playlists()` / `likedIds()` / `recent(n?)` | `library.read` | 歌单列表、喜欢的歌的 id、最近播放 |
+| `nk.ui.toast(text)` | 无 | 弹一条提示 |
+| `nk.ui.refresh()` | 无 | 让自己的页面重新 `render` |
+| `nk.ui.open(target)` | 无 | 打开页面；只在用户正在看这个插件页面时生效，后台插件不能把用户带走 |
+| `nk.ui.openUrl(url)` | 无 | 打开外部网址，本体会先弹窗问用户 |
+| `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` / `nk.sleep(ms)` | 无 | 定时器：一次性至少 50ms、重复至少 1 秒，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 |
+
+**曲目对象**：`{ id, title, artist, album, duration, cover, source }`。`id` 是本体里的 id，交回给本体时原样用；音源插件交给 `nk.player` 的曲目可以直接用自己的原始 id，本体会自动补上来源。
+
+**打开目标**（`open` 返回值或 `nk.ui.open`）：`plugin:<id>`、`plugin:<id>/<route>`、`plugins`（插件中心）、`settings`、`coverflow`、`player`（播放页）、`search`。
+
+**事件**（在注册对象里导出同名函数即可）：`onTrackChange(track)`、`onPlayState({ playing, id })`、`onLikeChange({ ...track, liked })`。
 
 ---
 
@@ -100,15 +174,29 @@ nk.register({
 - `onTrackChange(track)`：切歌回调
 - `onPlayState(state)`：播放状态变化回调
 - `transformLyric(track, lyric)`：歌词后处理管道
-- `action(track)`：自定义快捷动作，返回 `{ toast?, open? }`（`open` 支持 `"coverflow"` / `"settings"` / `"plugin:<id>"`）
+- `action(track)`：自定义快捷动作，返回 `{ toast?, open? }`（`open` 见上文「打开目标」）
+- `onLikeChange(track)`：喜欢 / 取消喜欢（API v3，`track.liked` 为新状态）
 
 ### 3. 声明式页面（`render(ctx)` / `onAction(action, payload)`）
-- 宿主传入 `ctx`：`{ hostVersion, platform, lang, wide, landscape, playing, track?, playlistCount, recentCount }`
+- 宿主传入 `ctx`：`{ hostVersion, api, route, platform, lang, wide, landscape, playing, track?, playlistCount, recentCount }`
 - 支持 10 种原生 Compose 节点（跨五端一致渲染）：
   - 容器：`column` / `row` / `flow` / `card`（支持 `pad`, `gap`, `wrap`, `action`, `payload`, `grow`, `children`；`row` 在不含 `grow` 子项时默认自动换行，避免窄屏选项被裁切，亦可通过 `wrap: false` 强制单行）
   - 展示：`tag`（`text`）、`text`（`text`, `size`, `tone: "primary"|"sub"|"bad"`, `weight`, `lines`, `mono`）、`cover`（`url`, `size`, `title`, `revealKey?`, `geomPreview?`）、`divider`、`spacer`（`size`）
-  - 交互：`button`（`text`, `primary`, `action`, `payload`）
-- `onAction(action, payload)` 返回 `{ toast?, open?, refresh? }`（`refresh` 默认 `true`，触发重新渲染并刷新 `config()`/`profile()`）。
+  - 交互：`button`（`text`, `primary`, `action`, `payload`, `input?: { title, hint }`：先弹输入框，输入值放进 `payload.value`）
+- API v3 新增控件（带值的控件把用户选的值放进 `payload.value` 再派发 `onAction`）：
+
+| 节点 | 字段 | `payload.value` |
+|---|---|---|
+| `switch` | `label`, `sub?`, `value`, `action` | 新的开关状态（布尔） |
+| `slider` | `label`, `sub?`, `value`, `min`, `max`, `step?`, `unit?`, `action` | 松手时的数值 |
+| `select` | `label?`, `options: ['a', …] 或 [{ value, label }]`, `value`, `action` | 选中项的 `value` |
+| `input` | `label?`, `value?`, `hint?`, `submit?`（按钮文字）, `action` | 输入的文本 |
+| `image` | `url`, `aspect?`（宽 / 高，默认 1.6）, `alt?`, `action?` | — |
+| `item` | `title`, `sub?`, `cover?` 或 `icon?`, `trailing?`, `action?` | — |
+| `progress` | `label?`, `value`（0–1） | — |
+| `tracks` | `tracks: [曲目]`, `action?` | 没有 `action` 时点一首直接从它开始播放整列；有 `action` 时派发，`value` 是序号。长按出曲目菜单 |
+
+- `onAction(action, payload)` 返回 `{ toast?, open?, refresh?, reloadLyrics? }`（`refresh` 默认 `true`，触发重新渲染并刷新 `config()`/`profile()`）。
 
 ### 4. 动效引擎（`@type motion` · `profile()`）
 ```json
@@ -169,7 +257,7 @@ nk.host; // { version, platform, lang } — lang 为当前界面语言（zh-CN /
 {
   "name": "订阅名",
   "plugins": [
-    { "id": "demo", "name": "示例插件", "type": "feature", "version": "1.0.0", "author": "…", "desc": "…", "url": "demo.js" }
+    { "id": "demo", "name": "示例插件", "type": "feature", "version": "1.0.0", "api": 3, "author": "…", "desc": "…", "url": "demo.js" }
   ]
 }
 ```

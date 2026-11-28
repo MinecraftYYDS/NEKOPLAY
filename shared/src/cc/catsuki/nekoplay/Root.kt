@@ -83,7 +83,7 @@ sealed interface Page {
     data object BtnLayout : Page
     data class LyricCard(val t: Track) : Page
     data object CoverFlow : Page
-    data class PluginPage(val id: String) : Page
+    data class PluginPage(val id: String, val route: String = "") : Page
     data class PluginDetail(val id: String) : Page
 }
 
@@ -141,6 +141,7 @@ object Boot {
 @Composable fun Root(chrome: (@Composable () -> Unit)? = null) {
     val nav = remember { Nav() }
     LaunchedEffect(Unit) { Downloads.onMessage = { nav.toast = it } }
+    PluginUiBus(nav)
     // 启动自动检查更新：首页渲染稳定后静默请求，有新版本弹出带动效的更新提示框
     LaunchedEffect(Unit) { if (Edition.selfUpdate) { delay(2500); Updater.autoCheck() } }
     SideEffect { Keys.nav = nav }

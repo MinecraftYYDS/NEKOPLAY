@@ -129,6 +129,9 @@ import kotlinx.coroutines.launch
                 SideItem(NIcons.radio, tr("私人 FM"), navIdx == 3, sliding) { nav.player = false; nav.stack.clear(); nav.push(Page.Fm) }
                 SideItem(NIcons.chart, tr("发现 · 排行榜"), navIdx == 4, sliding) { nav.player = false; nav.stack.clear(); nav.push(Page.Playlists("top", "", "排行榜")) }
                 if (cfOn) SideItem(NIcons.disc, tr("封面墙"), navIdx == 5, sliding) { nav.player = false; nav.stack.clear(); nav.push(Page.CoverFlow) }
+                // 插件入口（Plugin API v3 entries，where 含 nav）
+                PluginBridge.entries("nav").forEach { e -> val pg = Page.PluginPage(e.pid, e.route)
+                    SideItem(pluginIcon(e.icon), e.title, nav.stack.lastOrNull() == pg && !nav.player, sliding) { nav.player = false; nav.stack.clear(); nav.push(pg) } }
             }
         }
         Spacer(Modifier.height(14.dp))

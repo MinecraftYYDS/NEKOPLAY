@@ -55,6 +55,8 @@ class JsSource(val file: File) {
     val version: String get() = meta["version"] ?: "0"
     val apiVersion: Int get() = meta["api"]?.toIntOrNull() ?: 1
     val minHost: String get() = meta["minHost"].orEmpty()
+    /** 常驻插件（// @background true）：启动 App 时就运行，用于定时任务、后台记录 */
+    val background: Boolean get() = meta["background"]?.lowercase() == "true"
     val permissions: Set<String> get() = meta["permissions"]?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
     private val declaresNet get() = "network" in permissions || "net" in permissions || "http" in permissions
     /**
@@ -64,7 +66,8 @@ class JsSource(val file: File) {
     val canNetwork: Boolean get() = if (apiVersion >= 2) declaresNet else isSource || permissions.isEmpty() || declaresNet
     /** 访问本机 / 局域网地址：API v2 插件需额外声明 lan（自建服务器类插件用），v1 旧脚本不限制 */
     val canLan: Boolean get() = apiVersion < 2 || "lan" in permissions || "local-network" in permissions
-    val hostCompatible: Boolean get() = minHost.isEmpty() || !PluginSubs.newer(minHost, APP_VERSION)
+    /** 宿主够新：@minHost 不高于本体版本，@api 不高于本体支持的接口版本 */
+    val hostCompatible: Boolean get() = apiVersion <= PluginBridge.API && (minHost.isEmpty() || !PluginSubs.newer(minHost, APP_VERSION))
     /** 功能插件绑定的扩展槽位标识（头注释 // @feature coverflow 等） */
     val featureSlot: String get() = meta["feature"]?.lowercase()?.trim().orEmpty()
     /** 插件类型：默认 source；支持 // @type feature|page|motion 显式声明，未写时自动按槽位与导出能力识别 */
@@ -88,15 +91,28 @@ class JsSource(val file: File) {
     /** 能搜的类型（头注释「// @search track,album,…」），没写就当单曲 / 专辑 / 歌单 */
     val searchTypes: Set<String> get() = meta["search"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: setOf("track", "album", "playlist")
 
-    private var js: QuickJs? = null
+    internal var js: QuickJs? = null
     @kotlin.concurrent.Volatile var lastUsedAt = 0L; private set
-    private val lock = Mutex()
+    internal fun touch() { lastUsedAt = System.currentTimeMillis() }
+    internal val lock = Mutex()
     /** 脚本实现了哪些接口（search / stream / lyric …），界面按这个决定显示什么；优先从本地缓存恢复以实现按需启动 */
     private val capsKey get() = "caps_${id}_${version}"
     var caps by mutableStateOf<Set<String>>(Plat.prefs("plugins").getStringSet(capsKey, null) ?: emptySet()); private set
     /** 插件声明的媒体请求头规则（见 MediaHeaders），同样缓存下来，插件未启动时也能给封面 / 音频请求用 */
     private val mediaKey get() = "media_${id}_${version}"
     @kotlin.concurrent.Volatile var media: List<MediaHeaders.Rule> = MediaHeaders.parse(Plat.prefs("plugins").getString(mediaKey, null) ?: "[]"); private set
+    /** API v3 挂载点声明（entries / actions），同样缓存，插件未启动时界面也能显示入口 */
+    private val contribKey get() = "contrib_${id}_${version}"
+    @kotlin.concurrent.Volatile var contrib: JSONObject = runCatching { JSONObject(Plat.prefs("plugins").getString(contribKey, null) ?: "{}") }.getOrDefault(JSONObject()); private set
+    /** setTimeout / setInterval 正在跑的定时器；有定时器时不做空闲回收 */
+    private val timers = HashMap<Long, kotlinx.coroutines.Job>()
+    val hasTimers: Boolean get() = synchronized(timers) { timers.isNotEmpty() }
+    internal fun timerStart(tid: Long, ms: Long, repeat: Boolean) = synchronized(timers) {
+        if (timers.size >= 32) throw SourceError("插件「$name」定时器过多（上限 32 个）")
+        timers.put(tid, PluginBridge.timerLoop(this, tid, ms, repeat))?.cancel()
+    }
+    internal fun timerStop(tid: Long) { synchronized(timers) { timers.remove(tid) }?.cancel() }
+    internal fun timerDone(tid: Long) { synchronized(timers) { timers.remove(tid) } }
     var error by mutableStateOf<String?>(null); private set
     val isRunning get() = js != null
     fun has(cap: String) = cap in caps
@@ -108,12 +124,15 @@ class JsSource(val file: File) {
         try {
             val q = QuickJs.create(Dispatchers.Default)
             installHost(q)
+            PluginBridge.install(this, q)
             q.evaluate<Any?>(prelude(), filename = "prelude.js")
+            q.evaluate<Any?>(PluginBridge.prelude, filename = "prelude3.js")
             q.evaluate<Any?>(file.readText(), filename = file.name)
             val c = JSONArray(q.evaluate<String>("__caps()")).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
             val m = q.evaluate<String>("__media()")
-            caps = c; media = MediaHeaders.parse(m)
-            Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).apply()
+            val ct = q.evaluate<String>("__contrib()")
+            caps = c; media = MediaHeaders.parse(m); contrib = JSONObject(ct)
+            Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).putString(contribKey, ct).apply()
             js = q; error = null
             Plugins.bump()
             true
@@ -127,7 +146,7 @@ class JsSource(val file: File) {
      * 后台可能正好在把网络结果交回脚本（evaluate 中途），不拿锁就销毁会让原生层崩溃。
      */
     fun close(): kotlinx.coroutines.Job {
-        scope.coroutineContext.cancelChildren()
+        scope.coroutineContext.cancelChildren(); synchronized(timers) { timers.clear() }
         return closer.launch {
             lock.withLock {
                 waiting.values.forEach { it.complete(false to "插件已关闭") }
@@ -143,7 +162,7 @@ class JsSource(val file: File) {
      * 网络请求在脚本外面并发跑，完成后再用一次很短的 evaluate 唤醒等待它的 Promise。
      * 这样一个插件里慢的调用（微信扫码长轮询、大歌单）不会挡住切歌、歌词这些。
      */
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    internal val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     /** 关闭用的协程不能放在 scope 里（会被上面的取消一起取消掉） */
     private val closer = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     private var seq = 0L

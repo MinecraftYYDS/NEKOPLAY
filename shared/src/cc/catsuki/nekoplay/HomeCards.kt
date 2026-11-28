@@ -78,6 +78,7 @@ private var recCache: List<Playlist>? = null
                     if (HomeSrc.has("newAlbums")) add("新碟上架" to { nav.push(Page.NewAlbums) })
                     if (HomeSrc.has("recMvs")) add("MV 精选" to { nav.push(Page.Mvs) })
                     if (Features.on("local")) add("本地音乐" to { nav.push(Page.Local) })
+                    PluginBridge.entries("home").forEach { e -> add(e.title to { nav.push(Page.PluginPage(e.pid, e.route)) }) }
                 }.forEach { (t, go) ->
                     Row(Modifier.fillMaxWidth().press(onClick = go).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) { T(t, 14, w = 700, modifier = Modifier.weight(1f)); NIcon(NIcons.chevronRight, 14.dp, p.s) }
                 }

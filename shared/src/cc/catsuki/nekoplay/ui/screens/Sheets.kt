@@ -51,6 +51,7 @@ fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
             if (Features.on("offset") && Engine.state.value.current?.id == t.id) add(SheetItem("歌词偏移") { offsetSheet(nav, t) })
             add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
             if (Plat.impl.vst != null) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
+            addAll(pluginActionItems(nav, t))
         })
         return
     }
@@ -73,6 +74,7 @@ fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
         add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
         add(SheetItem("相似歌曲") { nav.player = false; nav.push(Page.Detail("simi", t.id, "相似：${t.title}", t.cover)) })
         add(SheetItem("包含这首歌的歌单") { nav.player = false; nav.push(Page.Playlists("simi", t.id, "相关歌单")) })
+        addAll(pluginActionItems(nav, t))
     })
 }
 

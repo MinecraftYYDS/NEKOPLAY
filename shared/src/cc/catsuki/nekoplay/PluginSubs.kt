@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /**
  * 插件订阅：一个订阅地址指向 index.json，里面列出可安装的插件（地址可以写相对 index.json 的路径）。
- * 格式：{"name": "订阅名", "plugins": [{"id", "name", "version", "author"?, "desc"?, "url", "details"?, "screenshots"?: [相对或完整地址], "minHost"?, "permissions"?}]}
+ * 格式：{"name": "订阅名", "plugins": [{"id", "name", "version", "author"?, "desc"?, "url", "details"?, "screenshots"?: [相对或完整地址], "minHost"?, "permissions"?, "api"?}]}
  */
 object PluginSubs {
     /** 官方订阅：独立插件仓库里的 index.json（raw 打不开时自动换 jsDelivr） */
@@ -24,6 +24,8 @@ object PluginSubs {
         val id: String, val name: String, val version: String, val author: String, val desc: String, val url: String, val from: String, val type: String = "source",
         /** 详情页用：长介绍、展示图（已换成完整地址）、最低宿主版本、权限 */
         val details: String = "", val screenshots: List<String> = emptyList(), val minHost: String = "", val permissions: String = "",
+        /** 插件接口版本（@api），高于本体支持的版本时不能装 */
+        val api: Int = 1,
     ) {
         val isFeature: Boolean get() = !type.equals("source", ignoreCase = true)
     }
@@ -95,7 +97,7 @@ object PluginSubs {
                                     val sa = p.optJSONArray("screenshots")
                                     val shots = (0 until (sa?.length() ?: 0)).mapNotNull { sa?.optString(it)?.takeIf { x -> x.isNotBlank() } }.map { resolve(imgBase, it) }
                                     Item(id, p.optString("name").ifEmpty { id }, p.optString("version", "0"), p.optString("author"), p.optString("desc"), resolve(u, url), name, p.optString("type", "source"),
-                                        p.optString("details"), shots, p.optString("minHost"), p.optString("permissions"))
+                                        p.optString("details"), shots, p.optString("minHost"), p.optString("permissions"), p.optInt("api", 1))
                                 }
                             }
                             Sub(u, name, items, null)

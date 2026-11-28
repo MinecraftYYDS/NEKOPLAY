@@ -224,7 +224,7 @@ import kotlinx.coroutines.launch
                 Page.BtnLayout -> PlayerLayoutPage()
                 is Page.LyricCard -> LyricCardPage(page.t)
                 Page.CoverFlow -> CoverFlowPage()
-                is Page.PluginPage -> PluginPageScreen(page.id)
+                is Page.PluginPage -> PluginPageScreen(page.id, page.route)
                 is Page.PluginDetail -> PluginDetailScreen(page.id)
             }
         }

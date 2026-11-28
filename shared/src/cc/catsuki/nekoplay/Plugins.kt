@@ -58,13 +58,14 @@ object Plugins {
         list.value = (dir.listFiles() ?: emptyArray()).filter { it.extension == "js" }.sortedBy { it.name }.map { JsSource(it) }
         loaded = true; bump()
         // 按需启动：已有 caps 缓存的插件不立即创建 QuickJS；首次安装的插件后台跑一次拿 caps；5 分钟未用自动释放
-        val needWarm = enabled.filter { it.caps.isEmpty() }
+        // @background true 的插件（定时任务、听歌记录这类）启动时就跑起来
+        val needWarm = enabled.filter { it.caps.isEmpty() || it.background }
         if (needWarm.isNotEmpty()) scope.launch { needWarm.forEach { it.start() }; bump() }
         if (idleJob == null) idleJob = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(60_000L)
                 val now = System.currentTimeMillis()
-                list.value.forEach { s -> if (s.isRunning && s.lastUsedAt > 0L && now - s.lastUsedAt > 5 * 60_000L) s.close() }
+                list.value.forEach { s -> if (s.isRunning && !s.hasTimers && s.lastUsedAt > 0L && now - s.lastUsedAt > 5 * 60_000L) s.close() }
             }
         }
     }
@@ -182,7 +183,9 @@ object Plugins {
         get(id)?.close()?.join()
         val f = File(dir, "$id.js"); f.writeTextAtomic(text)
         val s = JsSource(f)
-        if (!s.hostCompatible) { f.delete(); throw SourceError("插件需要 NEKOPLAY v${s.minHost} 或更高版本（当前 v$APP_VERSION）") }
+        if (!s.hostCompatible) { f.delete()
+            throw SourceError(if (s.apiVersion > PluginBridge.API) "插件需要更新的 NEKOPLAY（插件接口 v${s.apiVersion}，当前支持 v${PluginBridge.API}）"
+                else "插件需要 NEKOPLAY v${s.minHost} 或更高版本（当前 v$APP_VERSION）") }
         if (!s.start()) { f.delete(); throw SourceError("脚本运行出错：${s.error}") }
         list.value = list.value.filter { it.id != id } + s
         val baseOff = off - id

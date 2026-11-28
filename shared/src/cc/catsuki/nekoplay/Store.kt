@@ -223,6 +223,7 @@ object Store {
         val like = t.id !in likedIds.value
         likedIds.value = if (like) likedIds.value + t.id else likedIds.value - t.id
         prefs.edit().putStringSet("liked", likedIds.value).apply()
+        Plugins.emitEvent("onLikeChange", PluginBridge.trackJson(t).put("liked", like))
         // 本机喜欢里有它（或者同步不了）就改本机的
         if (LocalLib.isLiked(t.id) != like && (LocalLib.isLiked(t.id) || !cloudLike(t))) { LocalLib.toggleLike(t); return }
         io.launch { runCatching { SourceApi.like(t.id, like) }.onFailure { onError("云端同步失败：${it.message}") } }
