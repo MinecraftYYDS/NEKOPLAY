@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
     val mobile = Plat.impl.name != "desktop"
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val allowWeb = Plat.impl.hasWebView && (!Plat.isDesktop || s?.has("loginQr") != true)
+    val allowWeb = Plat.impl.hasWebView
     val modes by produceState<List<org.json.JSONObject>>(emptyList(), pid, allowWeb) {
         val l = runCatching { Plugins.arr(s?.takeIf { it.start() && it.has("loginModes") }?.call("loginModes")) }.getOrDefault(emptyList())
         val base = l.filter { !it.optBoolean("web") || allowWeb }.ifEmpty {

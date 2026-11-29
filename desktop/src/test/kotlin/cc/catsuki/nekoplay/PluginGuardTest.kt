@@ -60,18 +60,24 @@ class PluginGuardTest {
 
     @Test fun v2PluginsNeedNetworkAndLanPermissions() = runBlocking {
         TestEnv.init()
-        val server = MockWebServer().apply { enqueue(MockResponse().setBody("ok")); enqueue(MockResponse().setBody("ok")); start() }
+        val server = MockWebServer().apply { enqueue(MockResponse().setBody("ok")); enqueue(MockResponse().setBody("ok")); enqueue(MockResponse().setBody("ok")); start() }
         val url = server.url("/x").toString()
         val ids = mutableListOf<String>()
         try {
-            // v2 音源没声明 network：拦截
+            // v2 音源没声明 network / lan：公网报 network，内网报 lan
             val noNet = Plugins.importAll(plugin("_g_nonet", 2, "source", "storage")).also { ids += it.id }
             assertFalse(noNet.canNetwork)
-            assertTrue(runCatching { noNet.call("get", url) }.exceptionOrNull()?.message?.contains("network") == true)
+            assertTrue(runCatching { noNet.call("get", "https://example.com/") }.exceptionOrNull()?.message?.contains("network") == true)
+            assertTrue(runCatching { noNet.call("get", url) }.exceptionOrNull()?.message?.contains("lan") == true)
             // v2 声明了 network 但没声明 lan：内网地址拦截
             val net = Plugins.importAll(plugin("_g_net", 2, "source", "network, storage")).also { ids += it.id }
             assertTrue(net.canNetwork); assertFalse(net.canLan)
             assertTrue(runCatching { net.call("get", url) }.exceptionOrNull()?.message?.contains("lan") == true)
+            // v2 只声明了 lan（无公网 network）：内网放行、公网拦截
+            val lanOnly = Plugins.importAll(plugin("_g_lanonly", 2, "source", "lan")).also { ids += it.id }
+            assertFalse(lanOnly.canNetwork); assertTrue(lanOnly.canLan)
+            assertEquals(200, (lanOnly.call("get", url) as Number).toInt())
+            assertTrue(runCatching { lanOnly.call("get", "https://example.com/") }.exceptionOrNull()?.message?.contains("network") == true)
             // v2 声明了 network + lan：放行
             val lan = Plugins.importAll(plugin("_g_lan", 2, "source", "network, lan")).also { ids += it.id }
             assertEquals(200, (lan.call("get", url) as Number).toInt())

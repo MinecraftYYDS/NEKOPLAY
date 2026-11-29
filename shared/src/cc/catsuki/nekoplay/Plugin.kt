@@ -107,7 +107,7 @@ class JsSource(val file: File) {
     var caps by mutableStateOf<Set<String>>(Plat.prefs("plugins").getStringSet(capsKey, null) ?: emptySet()); private set
     /** 插件声明的媒体请求头规则（见 MediaHeaders），同样缓存下来，插件未启动时也能给封面 / 音频请求用 */
     private val mediaKey get() = "media_${id}_${version}"
-    @kotlin.concurrent.Volatile var media: List<MediaHeaders.Rule> = MediaHeaders.parse(Plat.prefs("plugins").getString(mediaKey, null) ?: "[]"); private set
+    @kotlin.concurrent.Volatile var media: List<MediaHeaders.Rule> = MediaHeaders.parse(Plat.prefs("plugins").getString(mediaKey, null) ?: "[]", allowLan = canLan); private set
     /** API v3 挂载点声明（entries / actions），同样缓存，插件未启动时界面也能显示入口 */
     private val contribKey get() = "contrib_${id}_${version}"
     @kotlin.concurrent.Volatile var contrib: JSONObject = runCatching { JSONObject(Plat.prefs("plugins").getString(contribKey, null) ?: "{}") }.getOrDefault(JSONObject()); private set
@@ -140,7 +140,7 @@ class JsSource(val file: File) {
             val c = JSONArray(runJs(q, "__caps()", "caps.js") as String).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
             val m = runJs(q, "__media()", "media.js") as String
             val ct = runJs(q, "__contrib()", "contrib.js") as String
-            caps = c; media = MediaHeaders.parse(m); contrib = JSONObject(ct)
+            caps = c; media = MediaHeaders.parse(m, allowLan = canLan); contrib = JSONObject(ct)
             Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).putString(contribKey, ct).apply()
             js = q; error = null
             Plugins.bump()
@@ -227,10 +227,10 @@ class JsSource(val file: File) {
         catch (e: Throwable) { lock.withLock { waiting.remove(cid) }; false to (e.message ?: e.toString()) }
         if (!ok) {
             val msg = (out ?: "").substringBefore("\n").removePrefix("Error: ")
-            Debug.log("js:$id.$fn", 0, System.currentTimeMillis() - t0, "error", Debug.redact(msg))
+            if (Debug.on) Debug.log("js:$id.$fn", 0, System.currentTimeMillis() - t0, "error", Debug.redact(msg))
             throw SourceError(msg)
         }
-        Debug.log("js:$id.$fn", 200, System.currentTimeMillis() - t0, "application/json", Debug.redact(out ?: "null"))
+        if (Debug.on) Debug.log("js:$id.$fn", 200, System.currentTimeMillis() - t0, "application/json", Debug.redact(out ?: "null"))
         if (out == null || out == "null") return null
         return when (out.firstOrNull()) { '{' -> JSONObject(out); '[' -> JSONArray(out); else -> JSONArray("[$out]").opt(0) }
     }

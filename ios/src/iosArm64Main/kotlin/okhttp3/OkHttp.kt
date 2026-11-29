@@ -172,7 +172,7 @@ class OkHttpClient private constructor(private val connectMs: Long, private val 
         fun writeTimeout(n: Long, u: TimeUnit): Builder = this
         fun callTimeout(n: Long, u: TimeUnit): Builder = this
         fun followRedirects(b: Boolean): Builder { follow = b; return this }
-        fun followSslRedirects(b: Boolean): Builder { follow = b; return this }
+        fun followSslRedirects(b: Boolean): Builder { if (!b) follow = false; return this }
         fun build() = OkHttpClient(connectMs, readMs, follow)
     }
 }

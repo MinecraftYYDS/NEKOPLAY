@@ -208,7 +208,7 @@ public:
     std::vector<VstParamInfo> getParams() override {
         std::vector<VstParamInfo> res;
         if (!fx) return res;
-        int n = std::min(fx->numParams, 256);
+        int n = std::min(fx->numParams, 4096);
         for (int i = 0; i < n; ++i) {
             char pname[64] = {0};
             char pdisp[64] = {0};

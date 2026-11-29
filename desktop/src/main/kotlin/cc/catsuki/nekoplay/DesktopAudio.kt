@@ -53,8 +53,8 @@ internal class MpvAudio : Audio {
         lib.mpv_set_option_string(h, "idle", "yes")
         lib.mpv_set_option_string(h, "user-agent", "Mozilla/5.0")
         lib.mpv_set_option_string(h, "cache", "yes")
-        lib.mpv_set_option_string(h, "demuxer-max-bytes", "8MiB")
-        lib.mpv_set_option_string(h, "demuxer-max-back-bytes", "2MiB")
+        lib.mpv_set_option_string(h, "demuxer-max-bytes", "64MiB")
+        lib.mpv_set_option_string(h, "demuxer-max-back-bytes", "16MiB")
         lib.mpv_set_option_string(h, "audio-buffer", "0.5")
         lib.mpv_set_option_string(h, "log-file", logFile.absolutePath)
         lib.mpv_initialize(h)
@@ -211,9 +211,12 @@ internal class MpvAudio : Audio {
     }
 }
 
-/** mpv 的 http-header-fields：Referer / User-Agent 有专门选项，其余（如 Origin）拼成 "Key: Value" 列表；值里有逗号的跳过（mpv 用逗号分隔） */
+/** mpv 的 http-header-fields：Referer / User-Agent 有专门选项，其余（如 Origin）拼成 "Key: Value" 列表；值里有逗号的用 %字节数% 转义 */
 internal fun mpvHeaderFields(hs: Map<String, String>): String =
-    hs.filterKeys { it != "Referer" && it != "User-Agent" }.filterValues { ',' !in it }.entries.joinToString(",") { "${it.key}: ${it.value}" }
+    hs.filterKeys { it != "Referer" && it != "User-Agent" }.entries.joinToString(",") { (k, v) ->
+        val entry = "$k: $v"
+        if (',' in entry) "%${entry.encodeToByteArray().size}%$entry" else entry
+    }
 
 /** loadfile 的单文件选项串；值用 mpv 的 %字节数% 写法包起来，里面有逗号、等号也不会被拆开 */
 internal fun mpvFileOptions(hs: Map<String, String>): String {

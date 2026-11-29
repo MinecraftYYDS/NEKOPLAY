@@ -41,8 +41,7 @@ object Stats {
     }
 
     private fun serialize(): String {
-        // 只留听得最多的 800 首，文件不会无限变大
-        val keep = songs.value.values.sortedByDescending { it.sec }.take(800)
+        val keep = songs.value.values.sortedByDescending { it.sec }
         val s = JSONObject(); keep.forEach { s.put(it.t.id, JSONObject().put("t", it.t.toJson()).put("n", it.plays).put("s", it.sec)) }
         val d = JSONObject(); days.value.forEach { (k, v) -> d.put(k, v) }
         return JSONObject().put("songs", s).put("days", d).toString()

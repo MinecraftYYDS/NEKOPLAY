@@ -36,7 +36,7 @@ void* nvGuiCreateWindow(const char* title, int width, int height, bool alwaysOnT
     __block void* viewPtr = nullptr;
     NSString* nsTitle = title ? [NSString stringWithUTF8String:title] : @"VST Plugin";
     runOnMainSync(^{
-        NSRect frame = NSMakeRect(160, 160, width > 80 ? width : 640, height > 80 ? height : 420);
+        NSRect frame = NSMakeRect(160, 160, width >= 16 ? width : 640, height >= 16 ? height : 420);
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
         NSWindow* win = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
         [win setTitle:nsTitle];
@@ -71,7 +71,7 @@ void* nvGuiCreateWindow(const char* title, int width, int height, bool alwaysOnT
 }
 
 void nvGuiResizeWindow(void* winHandle, int width, int height) {
-    if (!winHandle || width <= 40 || height <= 40) return;
+    if (!winHandle || width < 16 || height < 16) return;
     NvEditorWindow* holder = (__bridge NvEditorWindow*)winHandle;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (holder.closed || !holder.window) return;

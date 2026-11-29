@@ -43,11 +43,28 @@ object PluginNet {
      */
     fun isPrivateHost(h: String): Boolean {
         if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan")) return true
-        if (':' in h) return h == "::1" || h == "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h.startsWith("::ffff:")
+        if (':' in h) {
+            if (h.startsWith("::ffff:")) {
+                val mapped = h.removePrefix("::ffff:")
+                if ('.' in mapped) return isPrivateHost(mapped)
+                val hex = mapped.split(':').map { it.toIntOrNull(16) ?: return true }
+                if (hex.size == 2) return isPrivateHost("${hex[0] shr 8}.${hex[0] and 0xff}.${hex[1] shr 8}.${hex[1] and 0xff}")
+                return true
+            }
+            return h == "::1" || h == "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80")
+        }
         val p = h.split('.').map { it.toIntOrNull() ?: return false }
         if (p.size != 4 || p.any { it !in 0..255 }) return false
         return p[0] == 10 || p[0] == 127 || p[0] == 0 || (p[0] == 169 && p[1] == 254) || (p[0] == 172 && p[1] in 16..31) ||
             (p[0] == 192 && p[1] == 168) || (p[0] == 100 && p[1] in 64..127)
+    }
+    /** 主机所属站点：取注册域名（a.b.example.com → example.com，x.example.co.uk → example.co.uk）；IP 地址原样返回 */
+    fun siteOf(host: String): String {
+        if (':' in host || host.all { it.isDigit() || it == '.' }) return host
+        val l = host.split('.')
+        if (l.size <= 2) return host
+        val twoLevel = l[l.size - 1].length == 2 && l[l.size - 2] in setOf("com", "net", "org", "gov", "edu", "co", "ac", "or", "ne", "go")
+        return l.takeLast(if (twoLevel) 3 else 2).joinToString(".")
     }
     /** 相对地址补全（重定向的 Location） */
     fun resolve(base: String, loc: String): String {
@@ -79,11 +96,14 @@ object PluginNet {
 
     /** 这个插件能不能访问这个地址；不能就抛出说明原因的错误 */
     fun check(s: JsSource, url: String) {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) throw SourceError("插件只能访问 http / https 地址")
-        if (!s.canNetwork) throw SourceError("插件「${s.name}」没有 network 权限，已拦截网络请求")
+        if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://", ignoreCase = true)) throw SourceError("插件只能访问 http / https 地址")
         val h = hostOf(url)
-        if (isPrivateHost(h)) { if (!s.canLan) throw SourceError("插件「${s.name}」没有 lan 权限，已拦截访问本机 / 局域网地址") }
-        else if (!PluginPerms.hostAllowed(h, s.hosts)) throw SourceError("插件「${s.name}」只声明了访问 ${s.hosts.joinToString()}，已拦截 $h")
+        if (isPrivateHost(h)) {
+            if (!s.canLan) throw SourceError("插件「${s.name}」没有 lan 权限，已拦截访问本机 / 局域网地址")
+        } else {
+            if (!s.canNetwork) throw SourceError("插件「${s.name}」没有 network 权限，已拦截网络请求")
+            if (!PluginPerms.hostAllowed(h, s.hosts)) throw SourceError("插件「${s.name}」只声明了访问 ${s.hosts.joinToString()}，已拦截 $h")
+        }
     }
 
     /** {url, method, headers{}, body(字符串), form{}, json(对象), redirect:false, binary:true, timeout(秒)} → {status, url, headers{小写名:[值]}, body | bodyBase64} */
@@ -108,9 +128,15 @@ object PluginNet {
         var hops = 0
         while (true) {
             val b = Request.Builder().url(url)
-            val crossHost = hostOf(url) != firstHost
-            hs.keys().forEach { k -> if (!(crossHost && (k.equals("Authorization", true) || k.equals("Cookie", true)))) b.header(k, hs.optString(k)) }
-            if (!hs.has("User-Agent") && !hs.has("user-agent")) b.header("User-Agent", UA)
+            val curHost = hostOf(url)
+            // 同一站点（同一个注册域名，如 y.qq.com 和 c.y.qq.com）之间保留凭据；换了站点就去掉
+            val crossHost = siteOf(curHost) != siteOf(firstHost)
+            var hasUa = false
+            hs.keys().forEach { k ->
+                if (k.equals("User-Agent", true)) hasUa = true
+                if (!(crossHost && (k.equals("Authorization", true) || k.equals("Cookie", true)))) b.header(k, hs.optString(k))
+            }
+            if (!hasUa) b.header("User-Agent", UA)
             b.method(method, body)
             val call = client.newCall(b.build())
             // 调用方取消（比如退出登录页）时把连接也断掉，不让长轮询挂着

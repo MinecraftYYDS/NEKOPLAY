@@ -67,6 +67,7 @@ DEF_UID(kIPlugFrameIID,        0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 0xED0882A3);
 DEF_UID(kIHostApplicationIID,  0x58E595CC, 0xDB2D4969, 0x8B6AAF8C, 0x36A664E5);
 DEF_UID(kIComponentHandlerIID, 0x93A0BEA3, 0x0BD045DB, 0x8E890B0C, 0xC1E46AC6);
 DEF_UID(kIParameterChangesIID, 0xA4779663, 0x0BB64A56, 0xB44384A8, 0x466FEB9D);
+DEF_UID(kIParamValueQueueIID,  0x01263A18, 0xED074F6F, 0x98C9D356, 0x4686F6BE);
 
 inline bool uidEq(const TUID a, const TUID b) { return std::memcmp(a, b, 16) == 0; }
 
@@ -196,6 +197,91 @@ public:
     virtual int32_t SMTG_CALL getParameterCount() = 0;
     virtual void* SMTG_CALL getParameterData(int32_t index) = 0;
     virtual void* SMTG_CALL addParameterData(const ParamID& id, int32_t& index) = 0;
+};
+
+class IParamValueQueue : public FUnknown {
+public:
+    virtual ParamID SMTG_CALL getParameterId() = 0;
+    virtual int32_t SMTG_CALL getPointCount() = 0;
+    virtual tresult SMTG_CALL getPoint(int32_t index, int32_t& sampleOffset, ParamValue& value) = 0;
+    virtual tresult SMTG_CALL addPoint(int32_t sampleOffset, ParamValue value, int32_t& index) = 0;
+};
+
+class SimpleParamValueQueue final : public IParamValueQueue {
+    std::atomic<uint32_t> refs_{1};
+public:
+    ParamID id = 0;
+    ParamValue value = 0.0;
+    tresult SMTG_CALL queryInterface(const TUID iid, void** obj) override {
+        if (!obj) return kResultFalse;
+        if (uidEq(iid, kFUnknownIID) || uidEq(iid, kIParamValueQueueIID)) {
+            addRef();
+            *obj = static_cast<IParamValueQueue*>(this);
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32_t SMTG_CALL addRef() override { return ++refs_; }
+    uint32_t SMTG_CALL release() override { return --refs_; }
+    ParamID SMTG_CALL getParameterId() override { return id; }
+    int32_t SMTG_CALL getPointCount() override { return 1; }
+    tresult SMTG_CALL getPoint(int32_t index, int32_t& sampleOffset, ParamValue& outValue) override {
+        if (index != 0) return kResultFalse;
+        sampleOffset = 0;
+        outValue = value;
+        return kResultOk;
+    }
+    tresult SMTG_CALL addPoint(int32_t, ParamValue v, int32_t& index) override {
+        value = v;
+        index = 0;
+        return kResultOk;
+    }
+};
+
+class SimpleParamChanges final : public IParameterChanges {
+    std::atomic<uint32_t> refs_{1};
+public:
+    static constexpr int kMaxQueues = 256;
+    SimpleParamValueQueue queues[kMaxQueues];
+    int32_t count = 0;
+    void clear() { count = 0; }
+    void push(ParamID id, ParamValue val) {
+        for (int32_t i = 0; i < count; ++i) {
+            if (queues[i].id == id) { queues[i].value = val; return; }
+        }
+        if (count < kMaxQueues) {
+            queues[count].id = id;
+            queues[count].value = val;
+            ++count;
+        }
+    }
+    tresult SMTG_CALL queryInterface(const TUID iid, void** obj) override {
+        if (!obj) return kResultFalse;
+        if (uidEq(iid, kFUnknownIID) || uidEq(iid, kIParameterChangesIID)) {
+            addRef();
+            *obj = static_cast<IParameterChanges*>(this);
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32_t SMTG_CALL addRef() override { return ++refs_; }
+    uint32_t SMTG_CALL release() override { return --refs_; }
+    int32_t SMTG_CALL getParameterCount() override { return count; }
+    void* SMTG_CALL getParameterData(int32_t index) override {
+        return (index >= 0 && index < count) ? static_cast<IParamValueQueue*>(&queues[index]) : nullptr;
+    }
+    void* SMTG_CALL addParameterData(const ParamID& id, int32_t& index) override {
+        for (int32_t i = 0; i < count; ++i) {
+            if (queues[i].id == id) { index = i; return static_cast<IParamValueQueue*>(&queues[i]); }
+        }
+        if (count >= kMaxQueues) return nullptr;
+        index = count++;
+        queues[index].id = id;
+        queues[index].value = 0.0;
+        return static_cast<IParamValueQueue*>(&queues[index]);
+    }
 };
 
 class EmptyParamChanges final : public IParameterChanges {
@@ -353,6 +439,8 @@ public:
 class SimpleComponentHandler final : public IComponentHandler {
     std::atomic<uint32_t> refs_{1};
 public:
+    void (*onEdit)(void*, ParamID, ParamValue) = nullptr;
+    void* editUserData = nullptr;
     tresult SMTG_CALL queryInterface(const TUID iid, void** obj) override {
         if (!obj) return kResultFalse;
         if (uidEq(iid, kFUnknownIID) || uidEq(iid, kIComponentHandlerIID)) {
@@ -366,7 +454,10 @@ public:
     uint32_t SMTG_CALL addRef() override { return ++refs_; }
     uint32_t SMTG_CALL release() override { return --refs_; }
     tresult SMTG_CALL beginEdit(ParamID) override { return kResultOk; }
-    tresult SMTG_CALL performEdit(ParamID, ParamValue) override { return kResultOk; }
+    tresult SMTG_CALL performEdit(ParamID id, ParamValue val) override {
+        if (onEdit) onEdit(editUserData, id, val);
+        return kResultOk;
+    }
     tresult SMTG_CALL endEdit(ParamID) override { return kResultOk; }
     tresult SMTG_CALL restartComponent(int32_t) override { return kResultOk; }
 };
@@ -391,7 +482,7 @@ public:
         if (winPtr && *winPtr && newSize) {
             int w = newSize->right - newSize->left;
             int h = newSize->bottom - newSize->top;
-            if (w > 40 && h > 40) nvGuiResizeWindow(*winPtr, w, h);
+            if (w >= 16 && h >= 16) nvGuiResizeWindow(*winPtr, w, h);
             if (view) static_cast<IPlugView*>(view)->onSize(newSize);
             return kResultOk;
         }
@@ -406,8 +497,22 @@ public:
     SimpleHostApp hostApp;
     SimpleComponentHandler compHandler;
     SimplePlugFrame plugFrame;
+    SimpleParamChanges inParams_;
     EmptyParamChanges emptyParams_;
+    std::mutex paramMtx_;
+    std::vector<std::pair<ParamID, ParamValue>> pendingParams_;
     ProcessContext processCtx_{};
+
+    static void handlePerformEdit(void* ud, ParamID id, ParamValue val) {
+        if (auto* self = static_cast<Vst3Instance*>(ud)) self->enqueueParam(id, val);
+    }
+    void enqueueParam(ParamID id, ParamValue val) {
+        std::lock_guard<std::mutex> lk(paramMtx_);
+        for (auto& kv : pendingParams_) {
+            if (kv.first == id) { kv.second = val; return; }
+        }
+        pendingParams_.emplace_back(id, val);
+    }
 
     IPluginFactory* factory = nullptr;
     IComponent* component = nullptr;
@@ -535,7 +640,15 @@ public:
         data.numOutputs = outBuses_ > 0 ? 1 : 0;
         data.inputs = inBuses_ > 0 ? &inBus : nullptr;
         data.outputs = outBuses_ > 0 ? &outBus : nullptr;
-        data.inputParameterChanges = &emptyParams_;
+        inParams_.clear();
+        {
+            std::unique_lock<std::mutex> lk(paramMtx_, std::try_to_lock);
+            if (lk.owns_lock() && !pendingParams_.empty()) {
+                for (const auto& kv : pendingParams_) inParams_.push(kv.first, kv.second);
+                pendingParams_.clear();
+            }
+        }
+        data.inputParameterChanges = &inParams_;
         data.outputParameterChanges = &emptyParams_;
         data.processContext = &processCtx_;
         if (processor->process(data) == kResultOk && outBuses_ > 0) {
@@ -547,11 +660,11 @@ public:
     std::vector<VstParamInfo> getParams() override {
         std::vector<VstParamInfo> res;
         if (!controller) return res;
-        int n = std::min(controller->getParameterCount(), 256);
+        int n = std::min(controller->getParameterCount(), 4096);
         for (int i = 0; i < n; ++i) {
             ParameterInfo pi{};
             if (controller->getParameterInfo(i, pi) != kResultOk) continue;
-            if (pi.flags & (1 << 3)) continue; // skip kIsReadOnly? keep visible params
+            if (pi.flags & ((1 << 1) | (1 << 4))) continue; // skip kIsReadOnly | kIsHidden
             ParamValue val = controller->getParamNormalized(pi.id);
             char16 disp[128] = {0};
             controller->getParamStringByValue(pi.id, val, disp);
@@ -571,7 +684,9 @@ public:
         if (!controller) return false;
         ParameterInfo pi{};
         if (controller->getParameterInfo(index, pi) != kResultOk) return false;
-        controller->setParamNormalized(pi.id, std::clamp(static_cast<double>(value), 0.0, 1.0));
+        double v = std::clamp(static_cast<double>(value), 0.0, 1.0);
+        controller->setParamNormalized(pi.id, v);
+        enqueueParam(pi.id, v);
         return true;
     }
 
@@ -667,10 +782,17 @@ std::string resolveVst3BinaryWin(const std::string& bundlePath) {
     namespace fs = std::filesystem;
     fs::path p(bundlePath);
     if (fs::is_regular_file(p)) return bundlePath;
-    fs::path dir = p / "Contents" / "x86_64-win";
-    if (fs::is_directory(dir)) {
-        for (auto& e : fs::directory_iterator(dir)) {
-            if (e.is_regular_file() && e.path().extension() == ".vst3") return e.path().string();
+#if defined(_M_ARM64) || defined(__aarch64__)
+    const char* archDirs[] = {"arm64-win", "arm64ec-win", "x86_64-win"};
+#else
+    const char* archDirs[] = {"x86_64-win"};
+#endif
+    for (const char* arch : archDirs) {
+        fs::path dir = p / "Contents" / arch;
+        if (fs::is_directory(dir)) {
+            for (auto& e : fs::directory_iterator(dir)) {
+                if (e.is_regular_file() && e.path().extension() == ".vst3") return e.path().string();
+            }
         }
     }
     return bundlePath;
@@ -723,7 +845,12 @@ std::unique_ptr<VstPluginInstance> loadVst3Plugin(const std::string& path) {
 #else
     namespace fs = std::filesystem;
     std::string binPath = path;
-    fs::path dir = fs::path(path) / "Contents" / "x86_64-linux";
+#if defined(__aarch64__)
+    const char* linuxArch = "aarch64-linux";
+#else
+    const char* linuxArch = "x86_64-linux";
+#endif
+    fs::path dir = fs::path(path) / "Contents" / linuxArch;
     if (fs::is_directory(dir)) {
         for (auto& e : fs::directory_iterator(dir)) {
             if (e.is_regular_file() && e.path().extension() == ".so") { binPath = e.path().string(); break; }
@@ -782,6 +909,9 @@ std::unique_ptr<VstPluginInstance> loadVst3Plugin(const std::string& path) {
         return nullptr;
     }
     inst->processor = static_cast<IAudioProcessor*>(procObj);
+
+    inst->compHandler.onEdit = &Vst3Instance::handlePerformEdit;
+    inst->compHandler.editUserData = inst.get();
 
     // Controller: single-component or split-component
     void* ctrlObj = nullptr;

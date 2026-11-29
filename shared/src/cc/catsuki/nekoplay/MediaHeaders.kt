@@ -30,10 +30,15 @@ object MediaHeaders {
 
     private val ALLOWED = mapOf("referer" to "Referer", "origin" to "Origin", "user-agent" to "User-Agent")
 
-    private fun cleanHosts(o: JSONObject): List<String> {
+    private fun cleanHosts(o: JSONObject, allowLan: Boolean = false): List<String> {
         val hs = o.optJSONArray("hosts") ?: return emptyList()
         return (0 until hs.length()).map { hs.optString(it).trim().lowercase().trimStart('.') }
-            .filter { h -> '.' in h && h.all { it.isLetterOrDigit() || it == '.' || it == '-' } && !PluginNet.isPrivateHost(h) }
+            .filter { h ->
+                if (h.isEmpty()) return@filter false
+                val priv = PluginNet.isPrivateHost(h)
+                if (priv) allowLan && h.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == ':' }
+                else '.' in h && h.all { it.isLetterOrDigit() || it == '.' || it == '-' }
+            }
     }
     private fun cleanHeaders(o: JSONObject?): Map<String, String> {
         if (o == null) return emptyMap()
@@ -48,16 +53,18 @@ object MediaHeaders {
         fun str(k: String) = o.optString(k, "").takeIf { it.isNotEmpty() && it.length <= 200 }
         val sizes = o.optJSONArray("sizes")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it in 16..4096 }.sorted() }.orEmpty()
         val from = str("from"); val to = str("to"); val query = str("query")
-        if (sizes.isEmpty() || (from == null || to == null) && query == null) return null
-        return Image(from, to, query, str("contains"), sizes, o.optBoolean("keepHttp"))
+        val keepHttp = o.optBoolean("keepHttp")
+        val hasRewrite = sizes.isNotEmpty() && ((from != null && to != null) || query != null)
+        if (!hasRewrite && !keepHttp) return null
+        return Image(from, to, query, str("contains"), sizes, keepHttp)
     }
 
     /** 解析插件声明的 media 数组；不合规的条目直接丢弃 */
-    fun parse(json: String): List<Rule> = runCatching {
+    fun parse(json: String, allowLan: Boolean = false): List<Rule> = runCatching {
         val a = JSONArray(json)
         (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
-            val hosts = cleanHosts(o)
+            val hosts = cleanHosts(o, allowLan)
             val headers = cleanHeaders(o.optJSONObject("headers"))
             val image = cleanImage(o.optJSONObject("image"))
             if (hosts.isEmpty() || headers.isEmpty() && image == null) null else Rule(hosts, headers, image)
@@ -86,7 +93,7 @@ object MediaHeaders {
     }
     fun forUrl(url: String): Map<String, String> = forHost(PluginNet.hostOf(url))
 
-    /** 封面按显示像素取合适尺寸的缩略图地址；没有规则命中时只把 http 升级为 https */
+    /** 封面按显示像素取合适尺寸的缩略图地址；公网地址无规则命中时默认升级 https，内网/本机地址保留原协议 */
     fun resize(url: String, px: Int): String {
         val host = PluginNet.hostOf(url)
         val base = url.substringBefore('?')
@@ -95,8 +102,9 @@ object MediaHeaders {
             r.matches(host) && (im.contains == null || im.contains in base) && (im.from == null || im.query != null || im.from in base)
         }
         val im = rule?.image
-        val secure = if (url.startsWith("http://") && im?.keepHttp != true) "https://" + url.removePrefix("http://") else url
-        if (im == null) return secure
+        val keepHttp = im?.keepHttp == true || PluginNet.isPrivateHost(host)
+        val secure = if (url.startsWith("http://") && !keepHttp) "https://" + url.removePrefix("http://") else url
+        if (im == null || im.sizes.isEmpty()) return secure
         val s = (im.sizes.firstOrNull { it >= px } ?: im.sizes.last()).toString()
         val b = secure.substringBefore('?')
         return if (im.from != null && im.to != null && im.from in b) b.replace(im.from, im.to.replace("{s}", s))

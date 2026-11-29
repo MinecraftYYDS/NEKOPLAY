@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.AVFAudio.*
+import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLSession
-import platform.Foundation.dataTaskWithURL
+import platform.Foundation.dataTaskWithRequest
+import platform.Foundation.setValue
 import platform.MediaPlayer.MPMediaItemArtwork
 import platform.MediaPlayer.MPMediaItemPropertyAlbumTitle
 import platform.MediaPlayer.MPMediaItemPropertyArtist
@@ -186,8 +188,10 @@ object CarPlayBridge {
         val cover = t.cover ?: return
         val sized = MediaHeaders.resize(cover, 512)
         val url = NSURL.URLWithString(sized) ?: return
-        NSURLSession.sharedSession.dataTaskWithURL(url) { data, _, _ ->
-            val img = data?.let { UIImage.imageWithData(it) } ?: return@dataTaskWithURL
+        val req = NSMutableURLRequest.requestWithURL(url)
+        MediaHeaders.forUrl(sized).forEach { (k, v) -> req.setValue(v, forHTTPHeaderField = k) }
+        NSURLSession.sharedSession.dataTaskWithRequest(req) { data, _, _ ->
+            val img = data?.let { UIImage.imageWithData(it) } ?: return@dataTaskWithRequest
             NSOperationQueue.mainQueue.addOperationWithBlock {
                 if (Engine.state.value.current?.id != t.id) return@addOperationWithBlock
                 cachedArtwork = MPMediaItemArtwork(boundsSize = img.size) { _ -> img }

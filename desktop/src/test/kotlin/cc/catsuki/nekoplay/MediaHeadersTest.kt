@@ -44,6 +44,8 @@ class MediaHeadersTest {
         assertEquals("https://pic.example.net/std/1.jpg?k=v", MediaHeaders.resize("http://pic.example.net/std/1.jpg?k=v", 200), "不含 from 时只升级 https")
         assertEquals("https://other.test/a.jpg", MediaHeaders.resize("http://other.test/a.jpg", 200))
         assertEquals("https://other.test/a.jpg?s=1", MediaHeaders.resize("https://other.test/a.jpg?s=1", 200))
+        assertEquals("http://192.168.1.5:4533/cover.jpg?id=1", MediaHeaders.resize("http://192.168.1.5:4533/cover.jpg?id=1", 200), "内网 HTTP 封面不应被强升 https")
+        assertEquals(4, MediaHeaders.parse(sample, allowLan = true).size, "有 lan 权限时允许声明本机/内网媒体规则")
     }
 
     /** 本机有官方插件仓库时（NEKOPLAY_PLUGINS_DIR 或与主仓库同级），校验各音源插件声明的规则能被读出 */

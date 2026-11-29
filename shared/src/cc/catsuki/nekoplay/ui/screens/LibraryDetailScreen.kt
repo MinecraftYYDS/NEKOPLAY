@@ -263,11 +263,14 @@ import java.util.Calendar
                             downloadSheet(nav, list)
                         }.nbf(1.dp, c.k), contentAlignment = Alignment.Center) { NIcon(NIcons.download, 20.dp) }
                     }
-                    // 别人的歌单：可以收藏
-                    // QQ / 酷狗的歌单只会是自己建的或已收藏的（曲库里列出来的就是），不显示收藏按钮
-                    if (p.kind == "pl" && SourceApi.loggedIn && !mine && Plugins.sourceName(p.id) == null) {
+                    // 别人的歌单：所在音源已登录且支持收藏能力时显示收藏按钮
+                    val plSrc = if (p.kind == "pl") Plugins.get(Plugins.pidOf(p.id)) else null
+                    val plLoggedIn = plSrc != null &&
+                        ((plSrc.id == Plugins.main()?.id && SourceApi.loggedIn) || PluginStore.accounts.value[plSrc.id] != null)
+                    if (p.kind == "pl" && plLoggedIn && !mine && plSrc.has("subscribePlaylist")) {
                         val subbed by produceState<Boolean?>(null, p.id) { value = runCatching { SourceApi.playlistSubscribed(p.id) }.getOrNull() }
-                        Spacer(Modifier.width(10.dp)); FollowBtn(subbed ?: false, "收藏", "已收藏", ready = subbed != null) { on -> SourceApi.subscribePlaylist(p.id, on); Store.refreshPlaylists() }
+                        Spacer(Modifier.width(10.dp))
+                        FollowBtn(subbed ?: false, "收藏", "已收藏", ready = subbed != null) { on -> SourceApi.subscribePlaylist(p.id, on); Store.refreshPlaylists(); PluginStore.refresh() }
                     }
                 }
                 Spacer(Modifier.height(12.dp)); Rule()

@@ -107,7 +107,7 @@ fun main() {
             }
         }
         if (UiPref.tray && trayOk) NekoTrayHost(appIcon, show, quit)
-        val close = { if (UiPref.tray && trayOk) { visible = false; Thread { Thread.sleep(1500); System.gc(); WinMem.trim() }.apply { isDaemon = true }.start() } else quit() }
+        val close = { if (UiPref.tray && trayOk) { visible = false; if (UiPref.lowMem) Thread { Thread.sleep(1500); System.gc(); WinMem.trim() }.apply { isDaemon = true }.start() } else quit() }
         if (DeskLyric.on && Features.on("desk")) DeskLyricWindow(appIcon)
         val macNativeRound = remember { UiPref.isMac && UiPref.round }
         Window(onCloseRequest = close, state = state, visible = visible, title = "NEKOPLAY", icon = appIcon, undecorated = !macNativeRound, transparent = false,
@@ -131,12 +131,9 @@ fun main() {
                 MacWindow.hideTrafficLights()
             }
             LaunchedEffect(state.isMinimized) {
-                if (state.isMinimized) {
-                    if (UiPref.lowMem) { SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).memoryCache?.clear(); System.gc() }
+                if (state.isMinimized && UiPref.lowMem) {
+                    SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).memoryCache?.clear(); System.gc()
                     kotlinx.coroutines.delay(1500); WinMem.trim()
-                    kotlinx.coroutines.delay(28_500)
-                    SingletonImageLoader.get(coil3.PlatformContext.INSTANCE).memoryCache?.clear()
-                    WinMem.trim()
                 }
             }
             NekoTheme {

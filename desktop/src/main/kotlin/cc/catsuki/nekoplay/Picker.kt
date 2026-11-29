@@ -199,7 +199,7 @@ object FolderPick { var req by mutableStateOf<Pair<String?, (String?) -> Unit>?>
                         val s = sel
                         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(p.ph).border(1.dp, p.l2), contentAlignment = Alignment.Center) {
                             if (s != null && s.isFile) {
-                                val big by produceState<ImageBitmap?>(null, s) { value = withContext(thumbIO) { thumbs[s.path] ?: thumb(s) } }
+                                val big by produceState<ImageBitmap?>(null, s) { value = withContext(thumbIO) { synchronized(thumbs) { thumbs[s.path] } ?: thumb(s) } }
                                 big?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                             } else T("单击选中预览\n双击直接使用", 13, p.s, lines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
                         }
@@ -231,7 +231,7 @@ object FolderPick { var req by mutableStateOf<Pair<String?, (String?) -> Unit>?>
         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(p.ph), contentAlignment = Alignment.Center) {
             if (f.isDirectory) NIcon(NIcons.folder, 40.dp, p.s)
             else {
-                val img by produceState(thumbs[f.path], f) { if (value == null) value = withContext(thumbIO) { thumb(f) }?.also { synchronized(thumbs) { thumbs[f.path] = it } } }
+                val img by produceState(synchronized(thumbs) { thumbs[f.path] }, f) { if (value == null) value = withContext(thumbIO) { thumb(f) }?.also { synchronized(thumbs) { thumbs[f.path] = it } } }
                 img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
         }

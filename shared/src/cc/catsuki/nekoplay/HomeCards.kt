@@ -24,8 +24,8 @@ import java.util.Calendar
     }
 }
 
-/** 推荐歌单缓存：卡片来回滚动不重复请求 */
-private var recCache: List<Playlist>? = null
+/** 推荐歌单缓存：按主音源和账号隔离，卡片来回滚动不重复请求 */
+private val recCache = HashMap<String, List<Playlist>>()
 
 @Composable private fun HomeCard(id: String, m: Modifier) {
     val nav = LocalNav.current
@@ -84,7 +84,8 @@ private var recCache: List<Playlist>? = null
                 }
             }
             "foryou" -> {
-                val l by produceState(recCache) { if (value == null) runCatching { value = SourceApi.recPlaylists().also { recCache = it } } }
+                val recKey = "${Plugins.main()?.id ?: ""}|${Store.profile.value?.uid ?: ""}"
+                val l by produceState(recCache[recKey], recKey) { if (value == null) runCatching { value = SourceApi.recPlaylists().also { recCache[recKey] = it } } }
                 Tag("FOR YOU"); Spacer(Modifier.height(10.dp))
                 val pl = l?.firstOrNull()
                 Column(Modifier.press { if (pl != null) { SharedHero.capture("pl:${pl.id}", pl.cover, pl.name); nav.push(Page.Detail("pl", pl.id, pl.name, pl.cover)) } }) {
@@ -124,7 +125,7 @@ private var recCache: List<Playlist>? = null
             }
             "newalbums" -> {
                 val src = HomeSrc.plugins.firstOrNull { it.has("newAlbums") }
-                val l by produceState(src?.let { HomeSrc.albums[it.id] }, src?.id) { if (value == null && src != null) value = runCatching { Plugins.newAlbums(src.id) }.getOrDefault(emptyList()).also { HomeSrc.albums[src.id] = it } }
+                val l by produceState(src?.let { HomeSrc.albums[it.id] }, src?.id) { if (value == null && src != null) runCatching { value = Plugins.newAlbums(src.id).also { HomeSrc.albums[src.id] = it } } }
                 Tag("NEW ALBUMS" + (src?.let { " · " + it.name.uppercase() } ?: "")); Spacer(Modifier.height(6.dp))
                 val list = l
                 if (list == null) T("LOADING", 11, p.s, mono = true)

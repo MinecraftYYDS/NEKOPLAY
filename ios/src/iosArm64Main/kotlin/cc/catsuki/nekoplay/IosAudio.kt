@@ -85,12 +85,17 @@ class IosAudio(cacheRoot: File) : Audio {
             else -> NSURL.URLWithString(url) ?: return null
         }
         if (f == null && url != null && url.startsWith("http")) fetch(url, key)
-        // 地址里带账号密码（WebDAV）：去掉，改成 Authorization 头，有的服务不会先回 401 让播放器补认证
-        val auth = if (f == null && url != null) basicOf(url) else null
-        if (auth != null) {
-            val clean = NSURL.URLWithString(auth.first) ?: return null
-            val asset = AVURLAsset(uRL = clean, options = mapOf<Any?, Any?>("AVURLAssetHTTPHeaderFieldsKey" to mapOf("Authorization" to auth.second)))
-            return AVPlayerItem(asset = asset)
+        if (f == null && url != null && url.startsWith("http")) {
+            val auth = basicOf(url)
+            val targetUrl = auth?.first ?: url
+            val headers = LinkedHashMap<Any?, Any?>()
+            MediaHeaders.forUrl(targetUrl).forEach { (k, v) -> headers[k] = v }
+            auth?.let { headers["Authorization"] = it.second }
+            if (headers.isNotEmpty()) {
+                val clean = NSURL.URLWithString(targetUrl) ?: return null
+                val asset = AVURLAsset(uRL = clean, options = mapOf<Any?, Any?>("AVURLAssetHTTPHeaderFieldsKey" to headers))
+                return AVPlayerItem(asset = asset)
+            }
         }
         return AVPlayerItem(uRL = u)
     }
@@ -110,8 +115,11 @@ class IosAudio(cacheRoot: File) : Audio {
         if (!downloading.add(key)) return
         val target = File(dir, hash(key) + "." + ext)
         val auth = basicOf(url)
-        val req = NSMutableURLRequest.requestWithURL(NSURL.URLWithString(auth?.first ?: url) ?: return)
-        req.setValue("Mozilla/5.0", forHTTPHeaderField = "User-Agent")
+        val targetUrl = auth?.first ?: url
+        val req = NSMutableURLRequest.requestWithURL(NSURL.URLWithString(targetUrl) ?: return)
+        val mh = MediaHeaders.forUrl(targetUrl)
+        req.setValue(mh["User-Agent"] ?: "Mozilla/5.0", forHTTPHeaderField = "User-Agent")
+        mh.forEach { (k, v) -> if (k != "User-Agent") req.setValue(v, forHTTPHeaderField = k) }
         auth?.let { req.setValue(it.second, forHTTPHeaderField = "Authorization") }
         NSURLSession.sharedSession.downloadTaskWithRequest(req) { loc, resp, err ->
             val ok = err == null && loc != null && ((resp as? NSHTTPURLResponse)?.statusCode?.toInt() ?: 0) in 200..299
@@ -144,6 +152,7 @@ class IosAudio(cacheRoot: File) : Audio {
         if (autoplay) {
             runCatching { AVAudioSession.sharedInstance().setActive(true, null) }
             player.play()
+            if (desiredRate != 1f) player.rate = desiredRate
         } else {
             player.pause()
         }
@@ -158,7 +167,7 @@ class IosAudio(cacheRoot: File) : Audio {
     }
 
     override fun clearNext() { next?.let { player.removeItem(it) }; next = null; nextMeta = null; nextKey = null }
-    override fun play() { runCatching { AVAudioSession.sharedInstance().setActive(true, null) }; player.play(); updateNowPlaying() }
+    override fun play() { runCatching { AVAudioSession.sharedInstance().setActive(true, null) }; player.play(); if (desiredRate != 1f) player.rate = desiredRate; updateNowPlaying() }
     override fun pause() { player.pause(); updateNowPlaying() }
     override fun seek(ms: Long) {
         player.seekToTime(CMTimeMakeWithSeconds(ms / 1000.0, 1000), CMTimeMake(0, 1), CMTimeMake(0, 1)) { _ -> updateNowPlaying() }
@@ -181,9 +190,11 @@ class IosAudio(cacheRoot: File) : Audio {
         return AudioInfo(codec, 0, 0, 0, 0)
     }
     private var lastPitchLinked: Boolean? = null
+    private var desiredRate: Float = 1f
 
     override fun setRate(speed: Float, pitchLinked: Boolean) {
         val s = if (speed.isFinite()) speed.coerceIn(0.25f, 4f) else 1f
+        desiredRate = s
         NSOperationQueue.mainQueue.addOperationWithBlock {
             if (lastPitchLinked != pitchLinked) {
                 cur?.audioTimePitchAlgorithm = if (pitchLinked) AVAudioTimePitchAlgorithmVarispeed else AVAudioTimePitchAlgorithmSpectral
@@ -241,8 +252,10 @@ class IosAudio(cacheRoot: File) : Audio {
         val cover = t.cover ?: return
         val sized = MediaHeaders.resize(cover, 512)
         val u = NSURL.URLWithString(sized) ?: return
-        NSURLSession.sharedSession.dataTaskWithURL(u) { data, _, _ ->
-            val img = data?.let { UIImage.imageWithData(it) } ?: return@dataTaskWithURL
+        val req = NSMutableURLRequest.requestWithURL(u)
+        MediaHeaders.forUrl(sized).forEach { (k, v) -> req.setValue(v, forHTTPHeaderField = k) }
+        NSURLSession.sharedSession.dataTaskWithRequest(req) { data, _, _ ->
+            val img = data?.let { UIImage.imageWithData(it) } ?: return@dataTaskWithRequest
             NSOperationQueue.mainQueue.addOperationWithBlock {
                 if (curMeta?.id != t.id) return@addOperationWithBlock
                 artwork = MPMediaItemArtwork(boundsSize = img.size) { _ -> img }

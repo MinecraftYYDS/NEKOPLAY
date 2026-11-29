@@ -102,10 +102,10 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     override fun systemLang(): String = java.util.Locale.getDefault().toLanguageTag()
     override val filesDir: File = ctx.filesDir
     override val cacheDir: File = ctx.cacheDir
-    /** 公共「音乐/NEKOPLAY」：Android 10 以下没写权限、或者写不进去时，退回 App 自己的音乐目录 */
+    /** 公共「音乐/NEKOPLAY」：没写权限或写不进去时，退回 App 自己的音乐目录 */
     override fun downloadDir(): File {
         val pub = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC), "NEKOPLAY")
-        if (android.os.Build.VERSION.SDK_INT >= 30 && (pub.isDirectory || pub.mkdirs()) && runCatching { File(pub, ".probe").apply { writeText("") }.delete() }.getOrDefault(false)) return pub
+        if ((pub.isDirectory || pub.mkdirs()) && runCatching { File(pub, ".probe").apply { writeText("") }.delete() }.getOrDefault(false)) return pub
         return File(ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC) ?: ctx.filesDir, "NEKOPLAY")
     }
     override fun dirPresets(): List<Pair<String, String>> {
@@ -116,7 +116,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     override fun scanLocal(): List<LocalSong> {
         val out = ArrayList<LocalSong>()
         @Suppress("DEPRECATION") val proj = arrayOf(android.provider.MediaStore.Audio.Media.DATA, android.provider.MediaStore.Audio.Media.TITLE, android.provider.MediaStore.Audio.Media.ARTIST, android.provider.MediaStore.Audio.Media.ALBUM, android.provider.MediaStore.Audio.Media.DURATION)
-        ctx.contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj, "${android.provider.MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${android.provider.MediaStore.Audio.Media.DURATION} >= 30000", null, null)?.use { c ->
+        ctx.contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj, "${android.provider.MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0) ?: continue
                 out += LocalSong(path, c.getString(1) ?: File(path).nameWithoutExtension, c.getString(2)?.takeIf { it != "<unknown>" } ?: "未知歌手", c.getString(3) ?: "", c.getLong(4))

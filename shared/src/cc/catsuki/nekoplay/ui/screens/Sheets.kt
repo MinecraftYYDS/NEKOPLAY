@@ -50,7 +50,7 @@ fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
             if (Features.on("card")) add(SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
             if (Features.on("offset") && Engine.state.value.current?.id == t.id) add(SheetItem("歌词偏移") { offsetSheet(nav, t) })
             add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
-            if (Plat.impl.vst != null) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
+            if (Plat.impl.vst != null && Features.on("vst")) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
             addAll(pluginActionItems(nav, t))
         })
         return
@@ -72,6 +72,7 @@ fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
         if (Features.on("card")) add(SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
         if (Features.on("offset") && Engine.state.value.current?.id == t.id) add(SheetItem("歌词偏移" + LyricOffset.of(t.id).let { if (it == 0L) "" else "（%+.1f 秒）".format(it / 1000f) }) { offsetSheet(nav, t) })
         add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
+        if (Plat.impl.vst != null && Features.on("vst")) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
         add(SheetItem("相似歌曲") { nav.player = false; nav.push(Page.Detail("simi", t.id, "相似：${t.title}", t.cover)) })
         add(SheetItem("包含这首歌的歌单") { nav.player = false; nav.push(Page.Playlists("simi", t.id, "相关歌单")) })
         addAll(pluginActionItems(nav, t))
@@ -81,16 +82,19 @@ fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
 /** 选择要加入的歌单：账号里自己创建的（同一个来源才能加）和本地歌单，或新建一个 */
 fun addToPlaylist(nav: Nav, t: Track) {
     // 账号歌单只能放同一个插件的歌
-    val sameSrc = SourceApi.loggedIn && Plugins.isPlugin(t.id) && Plugins.pidOf(t.id) == Plugins.main()?.id && Plugins.main()?.has("editPlaylist") == true
-    val mine = if (sameSrc) Store.playlists.value.filter { it.mine } else emptyList()
+    val src = if (Plugins.isPlugin(t.id)) Plugins.get(Plugins.pidOf(t.id)) else null
+    val isMain = src != null && src.id == Plugins.main()?.id
+    val srcLoggedIn = src != null && (if (isMain) SourceApi.loggedIn else PluginStore.accounts.value[src.id] != null)
+    val sameSrc = srcLoggedIn && src.has("editPlaylist")
+    val mine = if (!sameSrc) emptyList() else (if (isMain) Store.playlists.value else PluginStore.playlists.value[src.id].orEmpty()).filter { it.mine }
     fun add(pl: Playlist) = Store.run {
-        try { SourceApi.playlistTracks(pl.id, "add", listOf(t.id)); nav.toast = "已加入「${if (pl.liked) "我喜欢" else pl.name}」"; Store.refreshPlaylists(pl.id) }
+        try { SourceApi.playlistTracks(pl.id, "add", listOf(t.id)); nav.toast = "已加入「${if (pl.liked) "我喜欢" else pl.name}」"; if (isMain) Store.refreshPlaylists(pl.id) else PluginStore.refresh() }
         catch (e: Exception) { nav.toast = "添加失败：${e.message}" }
     }
     fun addLocal(id: String, name: String) { nav.toast = if (LocalLib.add(id, listOf(t)) > 0) "已加入「$name」" else "「$name」里已经有这首" }
     nav.sheet = SheetSpec("添加到歌单", t.title, buildList {
         add(SheetItem("＋ 新建本地歌单") { nav.input = InputSpec("新建本地歌单", "歌单名称") { name -> addLocal(LocalLib.create(name).id, name) } })
-        if (sameSrc) add(SheetItem("＋ 新建${Plugins.main()?.name}歌单") {
+        if (isMain && sameSrc) add(SheetItem("＋ 新建${Plugins.main()?.name}歌单") {
             nav.input = InputSpec("新建歌单", "歌单名称") { name ->
                 Store.run {
                     try { val id = SourceApi.createPlaylist(name, false); add(Playlist(id, name, 0, null)); Store.refreshPlaylists() } catch (e: Exception) { nav.toast = "新建失败：${e.message}" } }

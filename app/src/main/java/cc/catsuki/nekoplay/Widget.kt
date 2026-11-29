@@ -75,7 +75,7 @@ object WidgetSync {
         val url = t?.cover ?: return
         if (cover?.first == url) return
         scope.launch {
-            val r = SingletonImageLoader.get(ctx).execute(ImageRequest.Builder(ctx).data("$url?param=192y192").size(192).allowHardware(false).build())
+            val r = SingletonImageLoader.get(ctx).execute(ImageRequest.Builder(ctx).data(MediaHeaders.resize(url, 192)).size(192).allowHardware(false).build())
             val bm = (r as? SuccessResult)?.image?.toBitmap() ?: return@launch
             cover = url to bm
             push(ctx)

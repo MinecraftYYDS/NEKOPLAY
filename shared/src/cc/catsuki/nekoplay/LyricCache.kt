@@ -40,7 +40,7 @@ object LyricCache {
             else -> SourceApi.lyricRaw(id)
         }
         val l = raw?.let { parse(it) } ?: emptyList()
-        put(id, l)
+        if (raw != null) put(id, l)
         if (raw != null && l.isNotEmpty()) transformLater(id, raw)
         l
     }

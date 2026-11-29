@@ -50,15 +50,15 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | `player.control` | 中 | 播放控制（包含 `player.read`） |
 | `library.read` | 中 | 歌单、喜欢、最近播放，以及 `onLikeChange` 事件 |
 | `lyric` | 中 | `transformLyric`：拿到歌词并修改 |
-| `lan` | 高 | 访问本机 / 局域网地址（`localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`100.64–127.*`、`*.local`、`*.lan` 等） |
+| `lan` | 高 | 访问本机 / 局域网地址（只要 `lan`、不要 `network` 也可以，适合只连自建服务器的插件）（`localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`100.64–127.*`、`*.local`、`*.lan` 等） |
 
 **2. 安装和更新时确认。** 低风险权限装上就给；中 / 高风险权限在安装前弹窗列出，用户可以逐项取消。更新时只对**新增**的中高风险权限再问一次，用户收回过的权限更新后不会自己回来；「全部更新」只自动更新不需要新权限的插件。插件既能读听歌数据又能联网时，确认框会单独提醒。不是从订阅安装的插件（网址、文件）额外提示来源无法核对。
 
-**3. 网络守门（每一跳都查）。** 只允许 `http` / `https`；没有 `network` 拦截；本机 / 局域网地址需要 `lan`；声明了 `@hosts a.com, b.org` 时只能访问这些域名及其子域名（本机 / 局域网地址仍由 `lan` 决定）。重定向由本体逐跳跟随（最多 8 次），每个新地址都重新检查，跨域名重定向不带 `Authorization` / `Cookie`。本体只看地址字面，不做 DNS 解析。
+**3. 网络守门（每一跳都查）。** 只允许 `http` / `https`；访问公网需要 `network`，本机 / 局域网地址需要 `lan`（两者各管各的）；声明了 `@hosts a.com, b.org` 时只能访问这些域名及其子域名（本机 / 局域网地址仍由 `lan` 决定）。重定向由本体逐跳跟随（最多 8 次），每个新地址都重新检查，重定向到另一个站点（注册域名不同）时不带 `Authorization` / `Cookie`，同一站点的子域名之间保留。本体只看地址字面，不做 DNS 解析。
 
 **4. 事件也要权限。** 没有对应权限的插件收不到 `onTrackChange` / `onPlayState`（`player.read`）、`onLikeChange`（`library.read`），也不会进入歌词处理管道（`lyric`）。
 
-**5. 界面不能被后台插件劫持。** `nk.ui.open` 和 `nk.ui.copy` 只在用户正在看这个插件的页面时生效；`nk.ui.openUrl` 一定先弹窗问用户；`nk.ui.toast` 同一插件 1.5 秒最多一条。插件的页面只能用本体提供的原生控件，不能执行网页代码。
+**5. 界面不能被后台插件劫持。** `nk.ui.open` 和 `nk.ui.copy` 只在用户正在看这个插件的页面时生效；`nk.ui.openUrl` 一定先弹窗问用户。插件的页面只能用本体提供的原生控件，不能执行网页代码。
 
 **6. 沙箱与资源上限。**
 
@@ -70,7 +70,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 同时进行的网络请求 | 每个插件 8 个，多的排队 |
 | `nk.http` 响应 | 文本 8MB，`binary: true` 32MB |
 | `nk.store` | 键 ≤ 200 字符，单个值 ≤ 1MB |
-| 定时器 | 每个插件 32 个；一次性 ≥ 50ms，重复 ≥ 1 秒 |
+| 定时器 | 每个插件 32 个；间隔 ≥ 50ms |
 
 插件之间互相隔离：各自独立的 JS 环境、独立的存储，没有插件间调用。插件不能读写文件、不能读剪贴板、不能执行原生代码。
 
@@ -135,7 +135,7 @@ nk.registerFeature({
 | 接口 | 权限 | 说明 |
 |---|---|---|
 | `nk.player.state()` | `player.read` 或 `player.control` | `{ playing, loading, index, mode, position, queueSize, track }` |
-| `nk.player.queue()` | `player.read` 或 `player.control` | 当前播放队列（最多 500 首） |
+| `nk.player.queue()` | `player.read` 或 `player.control` | 当前播放队列 |
 | `nk.player.play()` / `pause()` / `toggle()` / `next()` / `prev()` / `seek(ms)` | `player.control` | 播放控制 |
 | `nk.player.playTracks(tracks, start?, shuffle?)` | `player.control` | 用这些歌替换播放列表并开始播放 |
 | `nk.player.enqueue(track, next?)` | `player.control` | 加入队列；`next: true` 时作为下一首 |
@@ -147,7 +147,7 @@ nk.registerFeature({
 | `nk.ui.copy(text)` | 无 | 复制到剪贴板；只在用户正在看这个插件页面时生效 |
 | `nk.crypto.sha1(data, enc?)` / `sha256(data, enc?)` / `hmac(alg, key, data, enc?)` | 无 | 摘要 / 签名，输出小写十六进制；`enc: 'base64'` 表示输入是 base64；`alg` 为 `sha1` / `sha256` |
 | `nk.perms.has(name)` | 无 | 自己的某项权限是否生效（用户可能收回了） |
-| `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` / `nk.sleep(ms)` | 无 | 定时器：一次性至少 50ms、重复至少 1 秒，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 |
+| `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` / `nk.sleep(ms)` | 无 | 定时器：间隔至少 50ms，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 |
 
 **曲目对象**：`{ id, title, artist, album, duration, cover, source }`。`id` 是本体里的 id，交回给本体时原样用；音源插件交给 `nk.player` 的曲目可以直接用自己的原始 id，本体会自动补上来源。
 

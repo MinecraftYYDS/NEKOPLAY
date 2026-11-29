@@ -131,13 +131,21 @@ import kotlinx.coroutines.withContext
                 if (expandedId == slot.id) {
                     Spacer(Modifier.height(10.dp))
                     if (params.isEmpty()) T("该插件未暴露可调参数（可直接点击「打开界面」操作）", 12, p.s)
-                    else params.take(24).forEach { pm ->
-                        var v by remember(slot.id, pm.index) { mutableFloatStateOf(pm.value) }
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            T(pm.name, 12, p.k, modifier = Modifier.weight(1f))
-                            T(pm.display.ifEmpty { "%.0f%%".format(v * 100f) }, 11, p.p, mono = true)
+                    else {
+                        var showAllParams by remember(slot.id) { mutableStateOf(false) }
+                        val shownParams = if (showAllParams || params.size <= 24) params else params.take(24)
+                        shownParams.forEach { pm ->
+                            var v by remember(slot.id, pm.index) { mutableFloatStateOf(pm.value) }
+                            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                T(pm.name, 12, p.k, modifier = Modifier.weight(1f))
+                                T(pm.display.ifEmpty { "%.0f%%".format(v * 100f) }, 11, p.p, mono = true)
+                            }
+                            NSlider(v, 0f..1f, onDone = {}) { nv -> v = nv; host.setParam(slot.id, pm.index, nv) }
                         }
-                        NSlider(v, 0f..1f, onDone = {}) { nv -> v = nv; host.setParam(slot.id, pm.index, nv) }
+                        if (params.size > 24) {
+                            Spacer(Modifier.height(8.dp))
+                            LinkBtn(if (showAllParams) "收起参数" else "展开全部参数（共 ${params.size} 项）", 12) { showAllParams = !showAllParams }
+                        }
                     }
                 }
             }

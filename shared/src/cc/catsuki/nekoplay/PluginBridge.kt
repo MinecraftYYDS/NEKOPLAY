@@ -55,7 +55,7 @@ object PluginBridge {
 
     fun trackJson(t: Track): JSONObject = JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
         .put("duration", t.durationMs).put("cover", t.cover ?: "").put("source", if (Plugins.isPlugin(t.id)) Plugins.pidOf(t.id) else if (t.local) "local" else "")
-    fun tracksJson(l: List<Track>, max: Int = 500) = JSONArray().apply { l.take(max).forEach { put(trackJson(it)) } }
+    fun tracksJson(l: List<Track>, max: Int = Int.MAX_VALUE) = JSONArray().apply { (if (max < l.size) l.take(max) else l).forEach { put(trackJson(it)) } }
 
     /** 插件给宿主的曲目：音源插件给的是自己的原始 id，自动加上「@插件id:」；其它插件给的是宿主 id，原样用 */
     internal fun trackFrom(s: JsSource, o: JSONObject): Track {
@@ -75,7 +75,6 @@ object PluginBridge {
             .put("position", Engine.position.value).put("queueSize", st.queue.size).put("track", st.current?.let { trackJson(it) } ?: JSONObject.NULL).toString()
     }
 
-    private val lastToast = HashMap<String, Long>()
     /** 文本按 UTF-8 取字节；enc 为 base64 时先解码 */
     @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     private fun bytesOf(v: String, enc: String?) = if (enc == "base64") kotlin.io.encoding.Base64.decode(v) else v.encodeToByteArray()
@@ -123,17 +122,17 @@ object PluginBridge {
                         Store.playlists.value.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count).put("cover", it.cover ?: "").put("liked", it.liked)) }
                     }.toString()
                     "likedIds" -> JSONArray(Store.likedIds.value.toList()).toString()
-                    "recent" -> tracksJson(Store.recents.value, ((args.getOrNull(1) as? Number)?.toInt() ?: 100).coerceIn(1, 500)).toString()
+                    "recent" -> tracksJson(Store.recents.value, ((args.getOrNull(1) as? Number)?.toInt() ?: 100).coerceAtLeast(1)).toString()
                     else -> "[]"
                 }
             }
             function("ui") { args ->
                 val kind = args[0] as String
-                // 提示限流：同一个插件 1.5 秒内只弹一条，防止刷屏
-                if (kind == "toast") { val now = System.currentTimeMillis(); if (now - (lastToast[s.id] ?: 0L) < 1500) return@function null; lastToast[s.id] = now }
-                ui.tryEmit(UiReq(s.id, kind, (args.getOrNull(1) as? String).orEmpty().take(4000))); null
+                val raw = (args.getOrNull(1) as? String).orEmpty()
+                val text = if (kind == "toast") raw.take(4000) else raw
+                ui.tryEmit(UiReq(s.id, kind, text)); null
             }
-            function("allowed") { args -> s.allowed(PluginPerms.normalize(listOf(args[0] as String)).first()) }
+            function("allowed") { args -> PluginPerms.normalize(listOf(args[0] as String)).firstOrNull()?.let { s.allowed(it) } ?: false }
             function("hash") { args -> Sha.hex(Sha.hash(args[0] as String, bytesOf(args[1] as String, args.getOrNull(2) as? String))) }
             function("hmac") { args -> Sha.hex(Sha.hmac(args[0] as String, bytesOf(args[1] as String, args.getOrNull(3) as? String), bytesOf(args[2] as String, args.getOrNull(3) as? String))) }
             function("timer") { args -> s.timerStart((args[0] as Number).toLong(), (args[1] as Number).toLong(), args[2] as Boolean); null }
@@ -174,9 +173,9 @@ object PluginBridge {
         })();
     """.trimIndent()
 
-    /** 定时器：一次性至少 50ms、重复至少 1 秒，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 */
+    /** 定时器：至少 50ms，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 */
     internal fun timerLoop(s: JsSource, id: Long, ms: Long, repeat: Boolean): Job = s.scope.launch {
-        val wait = if (repeat) ms.coerceAtLeast(1000) else ms.coerceAtLeast(50)
+        val wait = ms.coerceAtLeast(50)
         do {
             delay(wait)
             s.lock.withLock { s.touch(); s.js?.let { q -> s.runJs(q, "__fire($id)", "timer.js") } }

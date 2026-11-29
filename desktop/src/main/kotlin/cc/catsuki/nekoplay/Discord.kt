@@ -42,7 +42,7 @@ object DiscordRpc {
         val now = System.currentTimeMillis(); val start = now - pos
         val act = JSONObject().put("type", 2).put("details", t.title.take(120)).put("state", t.artist.take(120))
             .put("timestamps", JSONObject().put("start", start).apply { if (t.durationMs > 0) put("end", start + t.durationMs) })
-            .put("assets", JSONObject().apply { t.cover?.let { put("large_image", "$it?param=300y300") }; put("large_text", t.album.ifEmpty { "NEKOPLAY" }.take(120)) })
+            .put("assets", JSONObject().apply { t.cover?.let { put("large_image", MediaHeaders.resize(it, 300)) }; put("large_text", t.album.ifEmpty { "NEKOPLAY" }.take(120)) })
         send(1, JSONObject().put("cmd", "SET_ACTIVITY").put("args", JSONObject().put("pid", ProcessHandle.current().pid()).put("activity", act)).put("nonce", UUID.randomUUID().toString()))
         DiscordPref.status = "已连接"
     }

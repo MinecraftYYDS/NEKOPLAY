@@ -67,7 +67,7 @@ class DesktopPlat : PlatImpl {
         val exts = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape", "wma", "alac")
         val root = File(System.getProperty("user.home"), "Music")
         if (!root.isDirectory) return emptyList()
-        return root.walkTopDown().maxDepth(6).filter { it.isFile && it.extension.lowercase() in exts && it.length() > 300_000 }.map { f ->
+        return root.walkTopDown().maxDepth(16).filter { it.isFile && it.extension.lowercase() in exts && it.length() > 0 }.map { f ->
             val n = f.nameWithoutExtension
             val (ar, ti) = if (" - " in n) n.substringBefore(" - ").trim() to n.substringAfter(" - ").trim() else "未知歌手" to n
             LocalSong(f.absolutePath, ti, ar, f.parentFile?.name ?: "", 0)

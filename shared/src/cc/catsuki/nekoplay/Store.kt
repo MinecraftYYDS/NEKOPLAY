@@ -46,8 +46,6 @@ object Store {
     private lateinit var prefs: KV
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var saveRecentsJob: Job? = null
-    /** 播放历史上限：每次切歌都整份重写，不设上限的话文件和启动读取会越用越慢 */
-    private const val RECENT_MAX = 3000
 
     val profile = MutableStateFlow<Profile?>(null)
     val playlists = MutableStateFlow<List<Playlist>>(emptyList())
@@ -237,7 +235,6 @@ object Store {
         val next = ArrayList<RecentEntry>(cur.size + 1)
         next.add(entry)
         for (e in cur) {
-            if (next.size >= RECENT_MAX) break
             if (!(e.day == day && e.track.id == t.id)) next.add(e)
         }
         setRecentEntries(next, save = true)

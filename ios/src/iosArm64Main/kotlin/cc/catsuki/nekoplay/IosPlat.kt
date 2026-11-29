@@ -115,7 +115,7 @@ class IosPlat : PlatImpl {
     /** 扫「文件」App 里本 App 的文件夹（用户可以把音乐拖进来） */
     override fun scanLocal(): List<LocalSong> {
         val exts = setOf("mp3", "flac", "m4a", "aac", "wav", "alac", "aiff", "caf")
-        return docs.walk().filter { it.isFile && it.extension.lowercase() in exts && it.length() > 300_000 }.map { f ->
+        return docs.walk().filter { it.isFile && it.extension.lowercase() in exts && it.length() > 0 }.map { f ->
             val n = f.nameWithoutExtension
             val (ar, ti) = if (" - " in n) n.substringBefore(" - ").trim() to n.substringAfter(" - ").trim() else "未知歌手" to n
             LocalSong(f.path, ti, ar, f.parentFile?.name ?: "", 0)
@@ -166,7 +166,9 @@ class IosPlat : PlatImpl {
         LaunchedEffect(url) {
             if (url == null) return@LaunchedEffect
             val u = NSURL.URLWithString(url) ?: return@LaunchedEffect
-            player.replaceCurrentItemWithPlayerItem(AVPlayerItem(uRL = u)); player.play()
+            val mh = MediaHeaders.forUrl(url)
+            val item = if (mh.isNotEmpty()) AVPlayerItem(asset = AVURLAsset(uRL = u, options = mapOf<Any?, Any?>("AVURLAssetHTTPHeaderFieldsKey" to mh))) else AVPlayerItem(uRL = u)
+            player.replaceCurrentItemWithPlayerItem(item); player.play()
         }
         LaunchedEffect(Unit) {
             while (true) {

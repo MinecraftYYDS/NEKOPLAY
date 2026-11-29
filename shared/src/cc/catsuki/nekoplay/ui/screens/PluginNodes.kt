@@ -66,7 +66,7 @@ private fun JSONArray.objs() = (0 until length()).mapNotNull { optJSONObject(it)
         "tag" -> Tag(node.optString("text"))
         "text" -> T(node.optString("text"), node.optInt("size", 14).coerceIn(10, 36),
             when (node.optString("tone")) { "primary" -> p.p; "sub" -> p.s; "bad" -> p.bad; else -> p.k },
-            node.optInt("weight", 500).coerceIn(400, 900), lines = node.optInt("lines", 10).coerceIn(1, 30), mono = node.optBoolean("mono", false), lh = 1.45f)
+            node.optInt("weight", 500).coerceIn(400, 900), lines = node.optInt("lines", 10).coerceAtLeast(1), mono = node.optBoolean("mono", false), lh = 1.45f)
         "button" -> {
             val primary = node.optBoolean("primary", false)
             // input：点按钮先弹输入框（如 API Key、模型名），确认后把输入值放进 payload.value 再派发
@@ -160,7 +160,7 @@ private fun JSONArray.objs() = (0 until length()).mapNotNull { optJSONObject(it)
         // 曲目列表：点一首直接从这首开始播放整列（用户主动操作，不需要 player.control 权限）；长按出曲目菜单
         "tracks" -> {
             val src = Plugins.get(pid)
-            val list = remember(node.toString()) { (node.optJSONArray("tracks") ?: JSONArray()).objs().take(500).mapNotNull { o -> src?.let { PluginBridge.trackFrom(it, o) } } }
+            val list = remember(node.toString()) { (node.optJSONArray("tracks") ?: JSONArray()).objs().mapNotNull { o -> src?.let { PluginBridge.trackFrom(it, o) } } }
             val cur by Engine.state.collectAsState()
             Column(Modifier.fillMaxWidth()) {
                 list.forEachIndexed { i, t ->

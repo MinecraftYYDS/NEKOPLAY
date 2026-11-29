@@ -169,8 +169,8 @@ void* nvGuiCreateWindow(const char* title, int width, int height, bool alwaysOnT
     ensureGuiThread();
     CreateReq req;
     req.title = title ? title : "VST Plugin";
-    req.w = width > 80 ? width : 640;
-    req.h = height > 80 ? height : 420;
+    req.w = width >= 16 ? width : 640;
+    req.h = height >= 16 ? height : 420;
     req.onTop = alwaysOnTop;
     req.cb = cb;
     PostThreadMessageW(gGuiThreadId.load(), WM_NV_CREATE, 0, reinterpret_cast<LPARAM>(&req));

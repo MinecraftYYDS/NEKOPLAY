@@ -114,7 +114,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
     fun load() {
         if (busy || !more) return
         busy = true
-        scope.launch { try { val l = SourceApi.newAlbums(area, list.size); list += l.filter { x -> list.none { it.id == x.id } }; more = l.size >= 30 } catch (e: Exception) { err = e.message; more = false }; busy = false }
+        scope.launch { try { val l = SourceApi.newAlbums(area, list.size); val added = l.filter { x -> list.none { it.id == x.id } }; list += added; more = added.isNotEmpty() } catch (e: Exception) { err = e.message; more = false }; busy = false }
     }
     LaunchedEffect(area) { load() }
     val ls = rememberLazyListState()
@@ -324,7 +324,7 @@ suspend fun loadPlaylists(kind: String, arg: String): List<Playlist> = when (kin
     fun load() {
         if (busy || !more) return
         busy = true
-        scope.launch { try { val l = SourceApi.hotRadios(list.size); list += l.filter { x -> list.none { it.id == x.id } }; more = l.size >= 30 } catch (e: Exception) { err = e.message; more = false }; busy = false }
+        scope.launch { try { val l = SourceApi.hotRadios(list.size); val added = l.filter { x -> list.none { it.id == x.id } }; list += added; more = added.isNotEmpty() } catch (e: Exception) { err = e.message; more = false }; busy = false }
     }
     LaunchedEffect(Unit) { load() }
     val ls = rememberLazyListState()

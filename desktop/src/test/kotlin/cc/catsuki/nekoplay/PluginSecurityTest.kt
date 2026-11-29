@@ -91,9 +91,19 @@ class PluginSecurityTest {
             assertTrue("evil.example.com" in err { s.call("get", url) })
             assertTrue("只声明了访问" in err { s.call("get", "https://other.example.net/") })
             PluginPerms.set(s.id, "network", false)
-            assertTrue("network" in err { s.call("get", url) })
+            assertTrue("network" in err { s.call("get", "https://api.example.org/") })
+            PluginPerms.set(s.id, "lan", false)
+            assertTrue("lan" in err { s.call("get", url) })
             assertTrue("http / https" in err { s.call("get", "file:///etc/passwd") })
         } finally { Plugins.delete(s.id); server.shutdown() }
+    }
+
+    @Test fun sameSiteKeepsCredentials() {
+        assertEquals(PluginNet.siteOf("y.qq.com"), PluginNet.siteOf("c.y.qq.com"))
+        assertEquals("example.co.uk", PluginNet.siteOf("a.b.example.co.uk"))
+        assertTrue(PluginNet.siteOf("a.example.co.uk") != PluginNet.siteOf("co.uk"))
+        assertTrue(PluginNet.siteOf("music.163.com") != PluginNet.siteOf("evil.com"))
+        assertEquals("192.168.1.5", PluginNet.siteOf("192.168.1.5"))
     }
 
     @Test fun relativeRedirectResolution() {

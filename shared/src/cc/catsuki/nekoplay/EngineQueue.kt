@@ -55,9 +55,9 @@ internal object EngineCache {
     fun key(id: String, level: String) = "${id}_$level"
 
     fun cachedLevel(id: String, targetQuality: Int, audio: Audio, prefs: KV?): Pair<String, String>? {
-        val order = SourceApi.LEVELS.reversed().sortedBy { kotlin.math.abs(SourceApi.LEVELS.indexOf(it) - targetQuality) }
-        for (lv in order) {
-            if (SourceApi.LEVELS.indexOf(lv) > targetQuality + 1) continue
+        val start = targetQuality.coerceIn(0, SourceApi.LEVELS.lastIndex)
+        for (i in start..SourceApi.LEVELS.lastIndex) {
+            val lv = SourceApi.LEVELS[i]
             val k = key(id, lv)
             if (audio.isCached(k)) return lv to (prefs?.getString("fmt_$k", "") ?: "")
         }

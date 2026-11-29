@@ -301,7 +301,7 @@ NV_API const char* nv_start_engine(int sampleRate, int channels) {
     {
         std::lock_guard<std::mutex> lk(gChainMutex);
         for (auto& p : gChain) {
-            if (p) p->prepare(static_cast<double>(gSampleRate), 512);
+            if (p) p->prepare(static_cast<double>(gSampleRate), MAX_BLOCK);
         }
     }
 
@@ -359,7 +359,7 @@ NV_API const char* nv_scan_dirs(const char* dirsJson) {
         if (!fs::exists(root, ec) || !fs::is_directory(root, ec)) continue;
         for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
              !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it.depth() > 3) { it.disable_recursion_pending(); continue; }
+            if (it.depth() > 8) { it.disable_recursion_pending(); continue; }
             auto p = it->path();
             std::string ext = p.extension().string();
             std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -406,7 +406,7 @@ NV_API int nv_add_plugin(const char* path) {
     if (!inst) return -1;
 
     inst->slotId = gNextSlotId.fetch_add(1);
-    inst->prepare(static_cast<double>(gSampleRate), 512);
+    inst->prepare(static_cast<double>(gSampleRate), MAX_BLOCK);
     int id = inst->slotId;
     {
         std::lock_guard<std::mutex> lk(gChainMutex);

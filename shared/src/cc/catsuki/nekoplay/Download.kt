@@ -116,7 +116,8 @@ object Downloads {
         url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) || ".m3u8" in url.lowercase()
 
     private suspend fun runOne(t: Track, quality: Int) {
-        val tmp = File(dir, ".${t.id}.part")
+        val safeId = safe(t.id)
+        val tmp = File(dir, ".$safeId.part")
         try {
             val s = SourceApi.stream(t.id, quality)
             if (isHlsUrl(s.url)) {
@@ -125,7 +126,7 @@ object Downloads {
             val ext = s.format.ifEmpty { "mp3" }
             val base = safe("${t.artist} - ${t.title}")
             var f = File(dir, "$base.$ext")
-            if (f.exists()) f = File(dir, "$base (${t.id}).$ext")
+            if (f.exists()) f = File(dir, "$base ($safeId).$ext")
             val req = Request.Builder().url(s.url).header("User-Agent", "Mozilla/5.0").apply { MediaHeaders.forUrl(s.url).forEach { (k, v) -> header(k, v) } }.build()
             SourceApi.http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
