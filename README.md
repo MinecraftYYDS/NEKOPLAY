@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="版本" src="https://img.shields.io/badge/版本-0.6.8-1f1f23">
+  <img alt="版本" src="https://img.shields.io/badge/版本-0.7.0-1f1f23">
   <img alt="平台" src="https://img.shields.io/badge/平台-Android%20·%20Windows%20·%20macOS%20·%20Linux%20·%20iOS-1f1f23">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose%20Multiplatform-7F52FF">
   <a href="https://nekoplay.catsuki.cc"><img alt="官网" src="https://img.shields.io/badge/官网-nekoplay.catsuki.cc-1A4BE0"></a>
@@ -124,6 +124,8 @@ design/    图标源文件
 
 | 版本 | 分支 | 内容 |
 |---|---|---|
+| 0.7.0 | `main` | 插件接口 v3 定型冻结（入口与菜单挂载点、播放 / 曲库 / 界面能力、定时器、更多页面控件）与权限安全模型（安装确认、逐项收回、逐跳网络守门、沙箱上限、订阅脚本校验）；皮肤工坊；安装包 OpenPGP 签名；插件中心改版与插件详情页；歌词后台处理与歌词翻译插件 |
+| 0.6.9 | `main` | 键盘媒体键、首页来源不再偏向特定音源、媒体规则改由插件声明、商店版渠道与隐私政策、官网多语言 |
 | 0.6.8 | `main` | Plugin API v2 四类插件体系与官方插件独立仓库、内嵌网页登录与 Cookie 自动捕获、HLS 音频流、3D 封面墙 CD 壳翻盖、两阶段 GPU 零开销实时缩放与跨页直飞动效、搜索歌单增强、播放历史按天分组及 Windows 端流畅度全面优化 |
 | 0.6.7 | `main` | 修复切歌进度继承、自定义曲线末帧顿挫、逐字浮光切句动效与顶部裁切、安卓通知栏直达播放页；测试版通道改为直连 GitHub Pre-release 预发布包 |
 | 0.6.6 | `main` | 色彩主题、边框几何、动效曲线与空间微交互四层彻底解耦，全局动效与配色令牌规范化收口 |
