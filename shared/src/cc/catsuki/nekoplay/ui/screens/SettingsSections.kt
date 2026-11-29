@@ -156,13 +156,16 @@ private const val LICENSE_URL = "https://github.com/acnekot/NEKOPLAY/blob/main/L
 
 /** 关于页的信息行：和 NavRow 同一套样式（细分隔线、无卡片），左侧多一个单色线条图标，副标题用等宽字 */
 @Composable private fun AboutRow(icon: String, title: String, sub: String, trailing: String?, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).cascadeEnter().originRippleItem().press(onClick = onClick).bottomLine().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).cascadeEnter().originRippleItem().press(onClick = onClick).bottomLine().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         NIcon(icon, 20.dp, c.s)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) { T(tr(title), 16); T(sub, 13, c.s, mono = true, lh = 1.4f, lines = 3) }
         if (trailing != null) T(tr(trailing), 13, c.s)
         Spacer(Modifier.width(6.dp)); NIcon(NIcons.chevronRight, 16.dp, c.s)
     }
+
+private fun buildText() = "${Updater.current} / ${if (Edition.store) "Store" else if (Updater.nightly) "Beta" else "Direct"}"
 
 private fun shortUrl(u: String) = when (u) {
     LICENSE_URL -> "All Rights Reserved · LICENSE"
@@ -186,14 +189,12 @@ internal fun LazyListScope.settingsAboutSection(nav: Nav, p: Pal, scope: Corouti
     item { Group("BUILD") }
     item {
         val copy = rememberCopy()
-        val verText = "${Updater.current} / ${if (Edition.store) "Store" else if (Updater.nightly) "Beta" else "Direct"}"
-        AboutRow(NIcons.code, "版本", verText, "复制") { copy("NEKOPLAY $verText", "版本号") }
+        AboutRow(NIcons.code, "版本", buildText(), "复制") { copy("NEKOPLAY ${buildText()}", "版本号") }
     }
     item {
         val copy = rememberCopy()
         val devInfo = remember { Plat.impl.deviceInfo() }
-        val verText = "${Updater.current} / ${if (Edition.store) "Store" else if (Updater.nightly) "Beta" else "Direct"}"
-        AboutRow(NIcons.phone, "系统", devInfo, "复制") { copy("NEKOPLAY $verText\n$devInfo", "设备信息") }
+        AboutRow(NIcons.phone, "系统", devInfo, "复制") { copy("NEKOPLAY ${buildText()}\n$devInfo", "设备信息") }
     }
 
     item { Group("LINKS") }
