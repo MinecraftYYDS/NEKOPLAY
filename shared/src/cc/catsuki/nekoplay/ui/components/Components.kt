@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -252,12 +253,13 @@ val LocalCompactAction = compositionLocalOf { false }
     val frac = animateFloatAsState(if (on) 1f else 0f, Motion.standard(), label = "sw")
     val bg = androidx.compose.animation.animateColorAsState(if (on) c.p else Color.Transparent, Motion.quick(), label = "swb")
     val p = c
+    val swShape = SkinStore.active()?.defaultShape?.toComposeShape()
     Box(Modifier.size(52.dp, 44.dp).pointerInput(Unit) { detectTapGestures { curChange(!curOn) } }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(44.dp, 24.dp).drawBehind { drawRect(bg.value) }.nbf(1.dp, p.k)) {
+        Box(Modifier.size(44.dp, 24.dp).then(if (swShape != null) Modifier.clip(swShape) else Modifier).drawBehind { drawRect(bg.value) }.nbf(1.dp, p.k)) {
             Box(Modifier.graphicsLayer {
                 translationX = (3f + 20f * frac.value).dp.toPx()
                 translationY = 3.dp.toPx()
-            }.size(16.dp).background(if (on) Color.White else p.k))
+            }.size(16.dp).then(if (swShape != null) Modifier.clip(swShape) else Modifier).background(if (on) Color.White else p.k))
         }
     }
 }

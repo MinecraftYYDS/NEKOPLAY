@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -275,7 +276,12 @@ fun qualitySheet(nav: Nav) {
             val on = i == sel
             val bg = androidx.compose.animation.animateColorAsState(if (on) p.k else Color.Transparent, Motion.standard(), label = "chb")
             val selA = androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.standard(), label = "chs")
-            Box(Modifier.press { if (!on) onSel(i) }.drawBehind { drawRect(bg.value) }.nbf(1.dp, p.k).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            val skinShape = SkinStore.active()?.defaultShape?.toComposeShape()
+            Box(Modifier.press { if (!on) onSel(i) }
+                .then(if (skinShape != null) Modifier.clip(skinShape) else Modifier)
+                .drawBehind { drawRect(bg.value) }
+                .nbf(1.dp, p.k)
+                .padding(horizontal = 14.dp, vertical = 6.dp)) {
                 Box(Modifier.graphicsLayer { val sc = 1f + .05f * selA.value; scaleX = sc; scaleY = sc }) { T(trKnown(l), 13, if (on) p.tagFg else p.k, 700) }
             }
         }

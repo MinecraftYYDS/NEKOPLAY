@@ -55,12 +55,10 @@ import androidx.compose.runtime.withFrameMillis
     val nav = LocalNav.current
     val st by Engine.state.collectAsState()
     val t = st.current ?: return
-    val p = c
-    var barW by remember { mutableFloatStateOf(1f) }
+    val p = c; var barW by remember { mutableFloatStateOf(1f) }
     val dens = LocalDensity.current
     // 皮肤：悬浮底栏留出边距，背景 / 边框 / 形状按皮肤画
-    val sh = SkinStore.active()?.shell
-    val mm = if (sh?.miniBarPos == "floatBottom") sh.miniBarMarginDp else 0f
+    val sh = SkinStore.active()?.shell; val mm = if (sh?.miniBarPos == "floatBottom") sh.miniBarMarginDp else 0f
     val outerMod = Modifier.fillMaxWidth().then(if (mm > 0f) Modifier.padding(horizontal = mm.dp, vertical = (mm * 0.4f).dp) else Modifier).height(60.dp)
         .then(if (sh != null) Modifier.skinNode("bar.mini") else Modifier).onSizeChanged { barW = it.width.toFloat().coerceAtLeast(1f) }
     val rowBgMod = if (sh != null) Modifier.skinSurface(sh.miniBarSurface, sh.miniBarBorder, sh.miniBarShape, p, fallbackBg = barBg())
@@ -76,7 +74,9 @@ import androidx.compose.runtime.withFrameMillis
             Box(Modifier.size(40.dp, 48.dp).holdScrub(1, haptic = true) { Engine.next() }, contentAlignment = Alignment.Center) { NIcon(NIcons.next, 19.dp, if (ScrubController.dir > 0) p.p else p.k) }
         }
         var scrub by remember { mutableStateOf<Float?>(null) }
-        Box(Modifier.offset(y = (-7).dp)) { ScrubBar(t.durationMs) { scrub = it } }
+        val floatInset = if (sh?.miniBarPos == "floatBottom") ((sh.miniBarShape?.tl ?: 14f) * 0.65f).coerceIn(8f, 20f).dp else null // 悬浮底栏：进度条缩进到圆角里、贴底
+        Box(if (floatInset == null) Modifier.offset(y = (-7).dp) else Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = floatInset).offset(y = 2.dp)) {
+            ScrubBar(t.durationMs) { scrub = it } }
         // 拖动时，时间气泡跟着手指（去掉 BoxWithConstraints，直接用已测宽度定位）
         scrub?.let { f ->
             val bubbleW = with(dens) { 52.dp.toPx() }

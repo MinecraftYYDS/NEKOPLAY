@@ -18,6 +18,7 @@ internal class CascadeTicket {
     var x: Float = 0f
     var y: Float = 0f
     var placed: Boolean = false
+    var waveOrder: Int = 0
     val placedSignal = CompletableDeferred<Unit>()
     /** < 0 表示命中默认保留显示区域或滚动直显，直接到位不播瀑布动画 */
     val delayMs = CompletableDeferred<Long>()
@@ -82,6 +83,7 @@ object ListStagger {
             if (keepPx > 1f && t.y <= keepPx) {
                 if (!t.delayMs.isCompleted) t.delayMs.complete(-1L)
             } else {
+                t.waveOrder = waveIdx
                 val startAt = (baseStart + waveIdx * step).coerceAtMost(now + maxSpan)
                 waveIdx++
                 tail = startAt
@@ -124,8 +126,11 @@ object ListStagger {
         }
     }.graphicsLayer {
         val p = prog.value; val inv = 1f - p
-        alpha = (minAlpha + (1f - minAlpha) * p).coerceIn(0f, 1f)
-        translationX = inv * vxDp.dp.toPx()
+        val ord = ticket.waveOrder.coerceAtMost(8)
+        val slantDp = if (inh == null && vxDp > 0f) ord * (vxDp * 0.22f).coerceIn(6f, 14f) else 0f
+        val startAlpha = if (minAlpha > 0f) (minAlpha * (1f - ord * 0.085f)).coerceAtLeast(minAlpha * 0.35f) else 0f
+        alpha = (startAlpha + (1f - startAlpha) * p).coerceIn(0f, 1f)
+        translationX = inv * (vxDp + slantDp).dp.toPx()
         if (vyDp != 0f) translationY = inv * vyDp.dp.toPx()
         if (inh != null && inv > 0.001f) { val s = 1f - 0.04f * inv; scaleX = s; scaleY = s }
     }

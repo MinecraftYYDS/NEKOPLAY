@@ -93,7 +93,7 @@ object SkinStore {
                 miniBarSurface = SkinSurface(bgColor = "\$sheet@90", shadowDp = 10f),
             ),
             buttons = mapOf(
-                "default" to SkinButtonStyle(shape = SkinShape.uniform(999f), border = SkinBorder(SkinBorderMode.GlassRim, 1f, "\$ink@18")),
+                "default" to SkinButtonStyle(shape = SkinShape.uniform(999f), border = SkinBorder(SkinBorderMode.GlassRim, 1f, "\$ink@20"), surface = SkinSurface(bgColor = "\$sheet@72")),
                 "primary" to SkinButtonStyle(shape = SkinShape.uniform(999f), surface = SkinSurface(bgColor = "\$accent", shadowDp = 6f), normal = SkinButtonState(fg = "#FFFFFF")),
                 "btn.play" to SkinButtonStyle(w = 46f, h = 46f, zIndex = 260f, shape = SkinShape.uniform(999f), surface = SkinSurface(bgColor = "\$accent", shadowDp = 8f)),
             ),
@@ -137,11 +137,13 @@ object SkinStore {
 
     var activeId by mutableStateOf("")
     var customs by mutableStateOf<List<SkinPack>>(emptyList())
+    /** 皮肤工坊编辑中的实时预览（离开编辑器自动清空，不污染已保存皮肤） */
+    var livePreview by mutableStateOf<SkinPack?>(null)
     private val k get() = Plat.prefs("ui")
 
     val all: List<SkinPack> get() = BUILTINS + customs
     /** 当前皮肤：每个按钮 / 边框 / 封面都会读，缓存起来，只有切换或编辑皮肤时才重新查找 */
-    private val activeState = derivedStateOf { if (activeId.isEmpty()) null else BUILTINS.firstOrNull { it.id == activeId } ?: customs.firstOrNull { it.id == activeId } }
+    private val activeState = derivedStateOf { livePreview ?: if (activeId.isEmpty()) null else BUILTINS.firstOrNull { it.id == activeId } ?: customs.firstOrNull { it.id == activeId } }
     fun active(): SkinPack? = activeState.value
     private val palState = derivedStateOf { activeState.value?.palette?.toPal() }
     fun activePal(): Pal? = palState.value

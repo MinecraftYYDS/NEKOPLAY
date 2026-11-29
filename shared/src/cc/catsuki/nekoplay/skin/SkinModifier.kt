@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -95,29 +97,38 @@ internal fun skinGradientBrush(colors: List<Color>, angleDeg: Float, size: Size)
             if (border.left) drawSide(Offset(half, 0f), Offset(half, size.height), 1f, 0f)
             if (border.right) drawSide(Offset(size.width - half, 0f), Offset(size.width - half, size.height), -1f, 0f)
         } else {
-            val cr = CornerRadius(r, r)
+            val halfPx = strokePx * 0.5f
+            fun drawShapeStroke(c0: Color, sw: Float, insetPx: Float = halfPx, eff: PathEffect? = null) {
+                val w = size.width - insetPx * 2f
+                val h = size.height - insetPx * 2f
+                if (w <= 1f || h <= 1f) return
+                inset(insetPx) {
+                    val out = s.createOutline(this.size, layoutDirection, this)
+                    drawOutline(out, color = c0, style = Stroke(sw, pathEffect = eff))
+                }
+            }
             when (border.mode) {
-                SkinBorderMode.Dashed -> drawRoundRect(col, Offset(half, half), Size(size.width - strokePx, size.height - strokePx), cr,
-                    style = Stroke(strokePx, pathEffect = PathEffect.dashPathEffect(floatArrayOf(strokePx * 4f, strokePx * 3f), 0f)))
+                SkinBorderMode.Dashed -> drawShapeStroke(col, strokePx, eff = PathEffect.dashPathEffect(floatArrayOf(strokePx * 4f, strokePx * 3f), 0f))
                 SkinBorderMode.Double -> {
                     val sw = strokePx * 0.6f
-                    val inset = strokePx * 2.1f
-                    drawRoundRect(col, Offset(sw * 0.5f, sw * 0.5f), Size(size.width - sw, size.height - sw), cr, style = Stroke(sw))
-                    if (size.width > inset * 2 && size.height > inset * 2) {
-                        drawRoundRect(col.copy(alpha = col.alpha * 0.7f), Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2),
-                            CornerRadius((r - inset).coerceAtLeast(0f)), style = Stroke(sw))
-                    }
+                    drawShapeStroke(col, sw, insetPx = sw * 0.5f)
+                    drawShapeStroke(col.copy(alpha = col.alpha * 0.7f), sw, insetPx = strokePx * 2.1f)
                 }
                 SkinBorderMode.Glow -> {
-                    drawRoundRect(col.copy(alpha = col.alpha * 0.25f), Offset(half, half), Size(size.width - strokePx, size.height - strokePx), cr, style = Stroke(strokePx * 3.4f))
-                    drawRoundRect(col, Offset(half, half), Size(size.width - strokePx, size.height - strokePx), cr, style = Stroke(strokePx))
+                    drawShapeStroke(col.copy(alpha = col.alpha * 0.28f), strokePx * 3.0f, insetPx = strokePx * 0.8f)
+                    drawShapeStroke(col, strokePx, insetPx = halfPx)
                 }
                 SkinBorderMode.GlassRim -> {
-                    val topCol = Color.White.copy(alpha = if (pal.dark) 0.18f else 0.72f)
+                    val topCol = Color.White.copy(alpha = if (pal.dark) 0.22f else 0.78f)
                     val rimBrush = Brush.verticalGradient(listOf(topCol, col))
-                    drawRoundRect(rimBrush, Offset(half, half), Size(size.width - strokePx, size.height - strokePx), cr, style = Stroke(strokePx))
+                    inset(halfPx) {
+                        if (this.size.width > 1f && this.size.height > 1f) {
+                            val out = s.createOutline(this.size, layoutDirection, this)
+                            drawOutline(out, brush = rimBrush, style = Stroke(strokePx))
+                        }
+                    }
                 }
-                else -> drawRoundRect(col, Offset(half, half), Size(size.width - strokePx, size.height - strokePx), cr, style = Stroke(strokePx))
+                else -> drawShapeStroke(col, strokePx)
             }
         }
     }

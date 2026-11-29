@@ -67,9 +67,10 @@ import kotlin.math.roundToInt
 
     fun commitLive(next: SkinPack) {
         editing = next
-        if (!next.builtin && SkinStore.customs.any { it.id == next.id }) {
-            SkinStore.saveCustom(next)
-        }
+        SkinStore.livePreview = next
+    }
+    DisposableEffect(Unit) {
+        onDispose { SkinStore.livePreview = null }
     }
 
     LazyColumn(
@@ -91,7 +92,8 @@ import kotlin.math.roundToInt
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     val on = SkinStore.activeId.isEmpty()
-                    Column(Modifier.width(104.dp).press { SkinStore.select("") }.background(p.sheet).border(if (on) 2.dp else 1.dp, if (on) p.p else p.l2).padding(8.dp)) {
+                    Column(Modifier.width(104.dp).press { SkinStore.livePreview = null; SkinStore.select("") }
+                        .background(p.sheet).border(if (on) 2.dp else 1.dp, if (on) p.p else p.l2).padding(8.dp)) {
                         Row(Modifier.fillMaxWidth().height(26.dp)) {
                             Box(Modifier.weight(1f).fillMaxHeight().background(p.page))
                             Box(Modifier.width(16.dp).fillMaxHeight().background(p.p))
@@ -103,6 +105,7 @@ import kotlin.math.roundToInt
                 items(SkinStore.all, key = { it.id }) { sk ->
                     val on = SkinStore.activeId == sk.id
                     val pal = remember(sk) { sk.palette?.toPal() ?: p }
+                    val cardShape = sk.defaultShape.toComposeShape()
                     Column(
                         Modifier.width(104.dp).press(onLong = {
                             if (!sk.builtin) {
@@ -111,9 +114,9 @@ import kotlin.math.roundToInt
                                     SheetItem("删除皮肤", danger = true) { SkinStore.deleteCustom(sk.id); nav.toast = "已删除皮肤 ${sk.name}" },
                                 ))
                             } else copy(SkinStore.exportJson(sk), "皮肤 JSON")
-                        }) { SkinStore.select(sk.id) }
+                        }) { SkinStore.livePreview = null; SkinStore.select(sk.id) }
                             .skinSurface(sk.defaultSurface, sk.defaultBorder, sk.defaultShape, pal, fallbackBg = pal.page)
-                            .border(if (on) 2.dp else 0.dp, if (on) pal.p else Color.Transparent)
+                            .then(if (on) Modifier.border(2.dp, pal.p, cardShape) else Modifier)
                             .padding(8.dp)
                     ) {
                         Row(Modifier.fillMaxWidth().height(26.dp)) {
@@ -125,7 +128,8 @@ import kotlin.math.roundToInt
                     }
                 }
             }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlineBtn("导出 JSON", height = 36.dp, size = 12, pad = 10.dp) {
                     copy(SkinStore.exportCurrent(p), "皮肤 JSON")
                 }
@@ -148,7 +152,7 @@ import kotlin.math.roundToInt
 
         // ---------- 1. 名称与实时预览 ----------
         item {
-            Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagRow("LIVE PREVIEW")
                 Row(
                     Modifier.fillMaxWidth()
@@ -185,7 +189,7 @@ import kotlin.math.roundToInt
 
         // ---------- 2. 边框与形状 ----------
         item {
-            Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagRow("BORDER & SHAPE")
                 ChipRow(SkinBorderMode.entries.map { it.label }, SkinBorderMode.entries.indexOf(curBorder.mode)) { idx ->
                     val mode = SkinBorderMode.entries[idx]
@@ -238,7 +242,7 @@ import kotlin.math.roundToInt
 
         // ---------- 3. 按钮皮肤 ----------
         item {
-            Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagRow("BUTTON SKIN")
                 val btnShapeKinds = listOf("直角" to SkinShape.uniform(0f), "圆角" to SkinShape.uniform(10f), "胶囊/圆形" to SkinShape.uniform(999f), "切角" to SkinShape("cut", 10f, 0f, 10f, 0f))
                 val curBtnIdx = when {
@@ -272,7 +276,7 @@ import kotlin.math.roundToInt
 
         // ---------- 4. 壳层位置与节点层级 ----------
         item {
-            Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagRow("POSITION & Z-INDEX")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     T(tr("侧栏"), 12, p.s, modifier = Modifier.width(42.dp))
@@ -330,6 +334,7 @@ import kotlin.math.roundToInt
                 PrimaryBar("保存并应用皮肤", NIcons.chevronRight, Modifier.weight(1f)) {
                     val saveId = if (editing.id.startsWith("skin_")) "custom_" + System.currentTimeMillis() else editing.id
                     val saved = editing.copy(id = saveId, name = editing.name.trim().ifEmpty { "自定义皮肤" }, builtin = false)
+                    SkinStore.livePreview = null
                     SkinStore.saveCustom(saved)
                     editing = saved
                     nav.toast = "已保存并应用皮肤：${saved.name}"
@@ -344,10 +349,11 @@ import kotlin.math.roundToInt
 
 @Composable private fun SideToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val p = c
+    val sh = SkinStore.active()?.defaultShape.toComposeShape()
     Box(
         Modifier.press { onChange(!on) }
-            .background(if (on) p.p else Color.Transparent)
-            .border(1.dp, if (on) p.p else p.l2)
+            .background(if (on) p.p else Color.Transparent, sh)
+            .border(1.dp, if (on) p.p else p.l2, sh)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) { T(label, 12, if (on) Color.White else p.k, 700) }

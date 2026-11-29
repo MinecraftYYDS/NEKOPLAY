@@ -49,7 +49,7 @@ private val PLAYER_CANVAS_NODES = listOf(
         curOnUpdate(cur.copy(nodes = nextMap))
     }
 
-    Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { TagRow("VISUAL CANVAS · 拖拽定位") }
             LinkBtn("重置全部位置", 11) { onUpdate(editing.copy(nodes = emptyMap())) }
@@ -131,6 +131,12 @@ private val PLAYER_CANVAS_NODES = listOf(
     }
 }
 
+/** 皮肤工坊里的分组卡片：跟随当前（或正在预览的）皮肤的边框与形状 */
+@Composable internal fun Modifier.studioCard(): Modifier {
+    val sk = SkinStore.active()
+    return skinSurface(null, sk?.defaultBorder ?: SkinBorder(SkinBorderMode.Solid, 1f, "\$ink@20"), sk?.defaultShape, c, fallbackBg = c.sheet)
+}
+
 @Composable private fun NodeSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, onChange: (Float) -> Unit) {
     val p = c
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -163,7 +169,7 @@ private val PLAYER_CANVAS_NODES = listOf(
 
     val sorted = remember(editing.layers) { editing.layers.sortedByDescending { it.zIndex } }
 
-    Column(Modifier.fillMaxWidth().background(p.sheet).nbf(1.dp, p.l2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TagRow("LAYERS · 图层面板 (${editing.layers.size})")
         T(tr("支持背景层(0~99)、内容层(100~299)、前景层(300~399)；系统弹窗固定在 500+ 不会被遮挡"), 11, p.s, lines = 2, lh = 1.4f)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
