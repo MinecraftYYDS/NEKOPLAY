@@ -81,10 +81,29 @@ object Look {
     fun set(v: Int) { style = v; Plat.prefs("ui").edit().putInt("look", v).apply() }
 }
 
-/** 边框：无边框主题下不画 */
-@Composable fun Modifier.nb(width: Dp, color: Color): Modifier = if (Look.flat) this else border(width, color)
-/** 控件边框：无边框主题下改成一块浅色底，按钮、输入框仍然看得出范围 */
-@Composable fun Modifier.nbf(width: Dp, color: Color): Modifier = if (Look.flat) background(c.k.copy(alpha = .07f)) else border(width, color)
+/** 边框：有自定义皮肤时按皮肤默认边框与圆角绘制；否则无边框主题下不画 */
+@Composable fun Modifier.nb(width: Dp, color: Color): Modifier {
+    val sk = SkinStore.active()
+    if (sk != null) {
+        val sh = sk.defaultShape
+        val bd = sk.defaultBorder ?: if (Look.flat) null else SkinBorder(SkinBorderMode.Solid, width.value, "\$ink")
+        // 调用方给了特别的颜色（选中、报错等）就保留，只有默认墨色才换成皮肤的边框色
+        val keep = if (color != c.k) color else null
+        return this.then(if (sh != null) Modifier.skinSurface(null, bd, sh, c, borderColorValue = keep) else Modifier.skinBorder(bd, null, c, colorValue = keep))
+    }
+    return if (Look.flat) this else border(width, color)
+}
+/** 控件边框：有自定义皮肤时按皮肤边框/形状绘制；无边框主题下改成一块浅色底，按钮、输入框仍然看得出范围 */
+@Composable fun Modifier.nbf(width: Dp, color: Color): Modifier {
+    val sk = SkinStore.active()
+    if (sk != null) {
+        val sh = sk.defaultShape
+        val bd = sk.defaultBorder
+        val bg = if (bd == null || bd.mode == SkinBorderMode.None) c.k.copy(alpha = .07f) else Color.Transparent
+        return this.skinSurface(null, bd, sh, c, fallbackBg = bg, borderColorValue = if (color != c.k) color else null)
+    }
+    return if (Look.flat) background(c.k.copy(alpha = .07f)) else border(width, color)
+}
 /** 分区粗线：无边框主题下只留间距 */
 @Composable fun Rule() { if (Look.flat) Spacer(Modifier.height(3.dp)) else Box(Modifier.fillMaxWidth().height(3.dp).background(c.k)) }
 
@@ -103,7 +122,7 @@ object ThemePref {
     val dark = when (ThemePref.mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     // 莫奈取色抽到独立节点，避免播放状态变化触发整个 NekoTheme 顶层重组
     MonetCoverWatcher()
-    val customPal = ThemeStore.activePal()
+    val customPal = SkinStore.activePal() ?: ThemeStore.activePal()
     val base = customPal ?: if (dark) Dark else Light
     // 全局缩放：拖窗期间通过 UiScalePreview 做纯 GPU 实时响应（0 重组），停手 180ms 后无缝原子落位到原生 LocalDensity
     val d = androidx.compose.ui.platform.LocalDensity.current
@@ -156,7 +175,7 @@ object ThemePref {
 /** 背景：深色纯平，浅色 165° 渐变 + 两个淡光斑（drawWithCache 缓存 Brush，避免每帧重算渐变） */
 @Composable fun Modifier.backdrop(): Modifier {
     val p = c
-    if (ThemeStore.activePal() != null || Monet.on) return if (p.dark) background(p.page) else drawWithCache {
+    if (SkinStore.activePal() != null || ThemeStore.activePal() != null || Monet.on) return if (p.dark) background(p.page) else drawWithCache {
         val bg = Brush.linearGradient(listOf(p.bar, p.page, p.sheet), Offset(size.width * .37f, 0f), Offset(size.width * .63f, size.height))
         onDrawBehind { drawRect(bg) }
     }

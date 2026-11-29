@@ -19,18 +19,20 @@ internal class CascadeTicket {
     var y: Float = 0f
     var placed: Boolean = false
     val placedSignal = CompletableDeferred<Unit>()
+    /** < 0 表示命中默认保留显示区域或滚动直显，直接到位不播瀑布动画 */
     val delayMs = CompletableDeferred<Long>()
 }
 
 /**
  * 列表逐项瀑布错峰入场协调器（严格按屏幕视觉顺序从顶部依次展开）：
  * - 等待首次 onPlaced 落位到真实屏幕坐标后才参与排波，彻底屏蔽 LazyColumn 离屏 prefetch 抢跑；
- * - 同帧落位的全部列表项先按屏幕 Y 坐标升序（同行再按 X 升序）排序，保证始终从顶部第一项依次按顺序滑入；
- * - 连续向下滚动时单调衔接尾项并封顶排队时长，既不抢跑也不留大段空白。
+ * - 支持动效插件配置默认保留显示区域（listKeepRatio）：保留区域内直接显示、不等加载，仅区域外边缘条目走瀑布滑入；
+ * - 支持起始保留透明度（listMinAlpha）与滚动直显（listScrollInstant），向下滑动不留空白。
  */
 object ListStagger {
     private val pending = ArrayList<CascadeTicket>()
     private var lastTailStartMs = 0L
+    private var lastBigBatchMs = 0L
 
     internal fun register(t: CascadeTicket, x: Float, y: Float) {
         if (t.placed) return
@@ -41,7 +43,7 @@ object ListStagger {
 
     internal fun cancel(t: CascadeTicket) {
         pending.remove(t)
-        if (!t.delayMs.isCompleted) t.delayMs.complete(0L)
+        if (!t.delayMs.isCompleted) t.delayMs.complete(-1L)
     }
 
     internal fun flushBatch() {
@@ -49,8 +51,9 @@ object ListStagger {
         val batch = ArrayList(pending)
         pending.clear()
         val step = (MotionEffects.listStaggerMs / Anim.f).toLong().coerceAtLeast(0L)
-        if (step <= 0L || AnimStyle.off) {
-            batch.forEach { if (!it.delayMs.isCompleted) it.delayMs.complete(0L) }
+        val keepRatio = MotionEffects.listKeepRatio
+        if (step <= 0L || AnimStyle.off || keepRatio >= 0.99f) {
+            batch.forEach { if (!it.delayMs.isCompleted) it.delayMs.complete(if (keepRatio >= 0.99f) -1L else 0L) }
             return
         }
         val inh = OriginBus.activeInherit()
@@ -60,19 +63,33 @@ object ListStagger {
             batch.sortWith(compareBy<CascadeTicket> { kotlin.math.round(it.y / 8f) }.thenBy { it.x })
         }
         val now = System.currentTimeMillis()
+        if (batch.size >= 4) lastBigBatchMs = now
+        val hostH = OriginBus.hostSize.height.takeIf { it > 100f } ?: 900f
+        val keepPx = hostH * keepRatio
+        val isScrolling = batch.size <= 3 && (now - lastBigBatchMs > 260L)
+        if (MotionEffects.listScrollInstant && isScrolling) {
+            batch.forEach { if (!it.delayMs.isCompleted) it.delayMs.complete(-1L) }
+            return
+        }
         val minY = batch.first().y
         val maxQueueLag = (step * 4L).coerceAtMost(140L)
         val continueDown = batch.size <= 3 && minY > 400f && lastTailStartMs > now
         val baseStart = if (continueDown) minOf(lastTailStartMs + step, now + maxQueueLag) else now
         val maxSpan = step * 12L
         var tail = baseStart
-        batch.forEachIndexed { idx, t ->
-            val startAt = (baseStart + idx * step).coerceAtMost(now + maxSpan)
-            tail = startAt
-            val d = (startAt - now).coerceAtLeast(0L)
-            if (!t.delayMs.isCompleted) t.delayMs.complete(d)
+        var waveIdx = 0
+        batch.forEach { t ->
+            if (keepPx > 1f && t.y <= keepPx) {
+                if (!t.delayMs.isCompleted) t.delayMs.complete(-1L)
+            } else {
+                val startAt = (baseStart + waveIdx * step).coerceAtMost(now + maxSpan)
+                waveIdx++
+                tail = startAt
+                val d = (startAt - now).coerceAtLeast(0L)
+                if (!t.delayMs.isCompleted) t.delayMs.complete(d)
+            }
         }
-        lastTailStartMs = tail
+        if (waveIdx > 0) lastTailStartMs = tail
     }
 }
 
@@ -80,7 +97,8 @@ object ListStagger {
 @Composable fun Modifier.cascadeEnter(): Modifier {
     if (AnimStyle.off || AnimStyle.pluginProfile == null) return this
     val slideDp = MotionEffects.listSlideDp; val stagger = MotionEffects.listStaggerMs
-    if (stagger <= 0 && slideDp < 1f) return this
+    if ((stagger <= 0 && slideDp < 1f) || MotionEffects.listKeepRatio >= 0.99f) return this
+    val minAlpha = MotionEffects.listMinAlpha
     val ticket = remember { CascadeTicket() }
     val prog = remember { Animatable(0f) }
     DisposableEffect(ticket) { onDispose { ListStagger.cancel(ticket) } }
@@ -89,6 +107,10 @@ object ListStagger {
         withFrameMillis { }
         ListStagger.flushBatch()
         val d = ticket.delayMs.await()
+        if (d < 0L) {
+            prog.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (d > 0L) delay(d)
         prog.animateTo(1f, Motion.page())
     }
@@ -102,7 +124,7 @@ object ListStagger {
         }
     }.graphicsLayer {
         val p = prog.value; val inv = 1f - p
-        alpha = p.coerceIn(0f, 1f)
+        alpha = (minAlpha + (1f - minAlpha) * p).coerceIn(0f, 1f)
         translationX = inv * vxDp.dp.toPx()
         if (vyDp != 0f) translationY = inv * vyDp.dp.toPx()
         if (inh != null && inv > 0.001f) { val s = 1f - 0.04f * inv; scaleX = s; scaleY = s }

@@ -83,6 +83,7 @@ sealed interface Page {
     data object BtnLayout : Page
     data class LyricCard(val t: Track) : Page
     data object CoverFlow : Page
+    data object SkinStudio : Page
     data class PluginPage(val id: String, val route: String = "") : Page
     data class PluginDetail(val id: String) : Page
 }
@@ -130,7 +131,7 @@ object Boot {
     fun init() { initFast(); initDeferred() }
     /** 重新读一遍设置（启动时、从备份恢复后） */
     fun reloadPrefs() {
-        I18n.load(); ThemePref.load(); ThemeStore.load(); Typo.load(); Look.load(); LyricPref.load(); AnimStyle.load(); UiPref.load(); Vol.load(); Monet.load(); Sleep.load(); DeskLyric.load(); DiscordPref.load(); Debug.load(); Features.load(); PlayerLayout.load(); SidePref.load(); DlPref.load()
+        I18n.load(); ThemePref.load(); ThemeStore.load(); SkinStore.load(); Typo.load(); Look.load(); LyricPref.load(); AnimStyle.load(); UiPref.load(); Vol.load(); Monet.load(); Sleep.load(); DeskLyric.load(); DiscordPref.load(); Debug.load(); Features.load(); PlayerLayout.load(); SidePref.load(); DlPref.load()
         Perf.overlay.value = Plat.prefs("ui").getBoolean("perf", false)
         Store.reloadLiked(); FxStore.init(); HomeLayout.init()
     }
@@ -205,6 +206,7 @@ object Boot {
                 }
             } else Modifier)) {
             BgLayer()
+            SkinLayersOverlay("global", 0f..99f)
             Column(Modifier.fillMaxSize()) {
             chrome?.invoke()
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -249,6 +251,7 @@ object Boot {
             }
             }
             SharedHeroHost()
+            SkinLayersOverlay("global", 100f..399f)
             if (nav.menu) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { nav.menu = false } })
             AnimatedVisibility(nav.menu, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (chrome != null) 54.dp else 59.dp, end = 12.dp),
                 enter = fadeIn(Motion.standard()) + scaleIn(Motion.standard(), initialScale = if (MotionEffects.pageScale) .92f else 1f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),

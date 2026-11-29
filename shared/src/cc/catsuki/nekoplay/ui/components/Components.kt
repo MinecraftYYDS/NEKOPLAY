@@ -174,8 +174,10 @@ object NIcons {
     const val radio = "s|M4 9h16v11H4zM8 5l8 4M8 14.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M14 13h3M14 16h3"
 }
 private val iconCache = HashMap<String, ImageVector>()
-private fun vector(spec: String): ImageVector = iconCache.getOrPut(spec) {
-    val (kind, d) = spec.split('|', limit = 2)
+/** 图标路径解析失败（皮肤 / 插件给了坏数据）时退回默认图标，不让界面崩掉 */
+private fun vector(spec: String): ImageVector = iconCache.getOrPut(spec) { runCatching { parseVector(spec) }.getOrElse { parseVector(NIcons.disc) } }
+private fun parseVector(spec: String): ImageVector {
+    val (kind, d) = spec.split('|', limit = 2).let { if (it.size == 2) it else throw IllegalArgumentException("bad icon") }
     val b = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
     val nodes = PathParser().parsePathString(d).toNodes()
     if (kind == "f") b.addPath(nodes, fill = SolidColor(Color.Black))
@@ -183,7 +185,7 @@ private fun vector(spec: String): ImageVector = iconCache.getOrPut(spec) {
         strokeLineWidth = when (kind) { "s2.6" -> 2.6f; "s3" -> 3f; "x" -> 3f; else -> 2f },
         strokeLineCap = if (kind == "r") StrokeCap.Round else StrokeCap.Square,
         strokeLineJoin = if (kind == "r") StrokeJoin.Round else StrokeJoin.Miter)
-    b.build()
+    return b.build()
 }
 @Composable fun NIcon(spec: String, size: Dp = 24.dp, color: Color = c.k) =
     Image(rememberVectorPainter(vector(spec)), null, Modifier.size(size), colorFilter = remember(color) { ColorFilter.tint(color) })
@@ -197,19 +199,29 @@ private fun vector(spec: String): ImageVector = iconCache.getOrPut(spec) {
         Tag(text); Box(Modifier.weight(1f).padding(start = 10.dp, end = lineEnd).height(1.dp).background(if (Look.flat) Color.Transparent else c.l3)); trailing?.invoke()
     }
 
-@Composable fun SquareBtn(icon: String, size: Dp = 44.dp, iconSize: Dp = 18.dp, filled: Boolean = false, scrubDir: Int = 0, onClick: () -> Unit) =
-    Box((if (scrubDir != 0) Modifier.holdScrub(scrubDir, haptic = true, scale = .96f, onClick = onClick) else Modifier.press(.96f, true, onClick = onClick)).size(size).background(if (filled) c.p else Color.Transparent).then(if (filled) Modifier else Modifier.nbf(1.dp, c.k)),
-        contentAlignment = Alignment.Center) { NIcon(icon, iconSize, if (filled) Color.White else c.k) }
+@Composable fun SquareBtn(icon: String, size: Dp = 44.dp, iconSize: Dp = 18.dp, filled: Boolean = false, scrubDir: Int = 0, onClick: () -> Unit) {
+    val sb = rememberSkinButton(if (filled) "btn.play" else "btn.icon", if (filled) "primary" else "icon", defaultBg = if (filled) c.p else Color.Transparent,
+        defaultFg = if (filled) Color.White else c.k, defaultBorder = if (filled) null else SkinStore.active()?.defaultBorder)
+    val hasSkin = SkinStore.active() != null
+    Box((if (scrubDir != 0) Modifier.holdScrub(scrubDir, haptic = true, scale = .96f, onClick = onClick) else Modifier.press(.96f, true, onClick = onClick)).size(size)
+        .then(if (hasSkin) sb.modifier else Modifier.background(if (filled) c.p else Color.Transparent).then(if (filled) Modifier else Modifier.nbf(1.dp, c.k))),
+        contentAlignment = Alignment.Center) { NIcon(sb.iconSpec ?: icon, sb.iconSizeDp?.dp ?: iconSize, sb.fg) }
+}
 
 @Composable fun PrimaryBar(label: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // 宽屏按钮行里：和「随机播放」一样大的方块按钮
     val compact = LocalCompactAction.current
     val txt = tr(label)
-    Row(modifier.then(if (compact) Modifier.width(ACTION_W) else Modifier).press(.96f, true, onClick = onClick).height(48.dp).background(c.p).padding(horizontal = if (compact) 14.dp else if (Screen.narrow) 8.dp else 18.dp),
+    val sb = rememberSkinButton("btn.primary", "primary", defaultBg = c.p, defaultFg = Color.White)
+    val hasSkin = SkinStore.active() != null
+    val fg = sb.fg; val ic = sb.iconSpec ?: icon
+    Row(modifier.then(if (compact) Modifier.width(ACTION_W) else Modifier).press(.96f, true, onClick = onClick).height(48.dp)
+        .then(if (hasSkin) sb.modifier else Modifier.background(c.p))
+        .padding(horizontal = if (compact) 14.dp else if (Screen.narrow) 8.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start) {
-        if (compact) { NIcon(icon, 16.dp, Color.White); Spacer(Modifier.width(6.dp)); T(txt, 15, Color.White, 700) }
-        else if (Screen.narrow) { Spacer(Modifier.weight(1f)); NIcon(icon, 15.dp, Color.White); Spacer(Modifier.width(5.dp)); T(txt, 14, Color.White, 700, lines = 1); Spacer(Modifier.weight(1f)) }
-        else { T(txt, 16, Color.White, 700, modifier = Modifier.weight(1f)); NIcon(icon, 22.dp, Color.White) }
+        if (compact) { NIcon(ic, sb.iconSizeDp?.dp ?: 16.dp, fg); Spacer(Modifier.width(6.dp)); T(txt, 15, fg, 700) }
+        else if (Screen.narrow) { Spacer(Modifier.weight(1f)); NIcon(ic, sb.iconSizeDp?.dp ?: 15.dp, fg); Spacer(Modifier.width(5.dp)); T(txt, 14, fg, 700, lines = 1); Spacer(Modifier.weight(1f)) }
+        else { T(txt, 16, fg, 700, modifier = Modifier.weight(1f)); NIcon(ic, sb.iconSizeDp?.dp ?: 22.dp, fg) }
     }
 }
 
@@ -217,14 +229,22 @@ private fun vector(spec: String): ImageVector = iconCache.getOrPut(spec) {
 val ACTION_W = 124.dp
 val LocalCompactAction = compositionLocalOf { false }
 
-@Composable fun OutlineBtn(label: String, height: Dp = 48.dp, size: Int = 15, pad: Dp = 18.dp, color: Color = c.k, onClick: () -> Unit) =
-    Box(Modifier.then(if (LocalCompactAction.current) Modifier.width(ACTION_W) else Modifier).press(.96f, true, onClick = onClick).height(height).nbf(1.dp, color).padding(horizontal = pad), contentAlignment = Alignment.Center) { T(tr(label), size, color) }
+@Composable fun OutlineBtn(label: String, height: Dp = 48.dp, size: Int = 15, pad: Dp = 18.dp, color: Color = c.k, onClick: () -> Unit) {
+    val sb = rememberSkinButton("btn.outline", "outline", defaultBg = Color.Transparent, defaultFg = color, defaultBorder = SkinStore.active()?.defaultBorder)
+    val hasSkin = SkinStore.active() != null
+    Box(Modifier.then(if (LocalCompactAction.current) Modifier.width(ACTION_W) else Modifier).press(.96f, true, onClick = onClick).height(height)
+        .then(if (hasSkin) sb.modifier else Modifier.nbf(1.dp, color))
+        .padding(horizontal = pad), contentAlignment = Alignment.Center) { T(tr(label), size, sb.fg) }
+}
 
 /** 小号文字按钮：细黑框方块（不再用下划线），外面留出 44 的点击热区 */
-@Composable fun LinkBtn(text: String, size: Int = 13, color: Color = c.k, onClick: () -> Unit) =
+@Composable fun LinkBtn(text: String, size: Int = 13, color: Color = c.k, onClick: () -> Unit) {
+    val sb = rememberSkinButton("btn.link", "outline", defaultBg = Color.Transparent, defaultFg = color, defaultBorder = SkinStore.active()?.defaultBorder)
+    val hasSkin = SkinStore.active() != null
     Box(Modifier.press(.96f, onClick = onClick).defaultMinSize(44.dp, 44.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.height(28.dp).nbf(1.dp, color).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { T(tr(text), 12, color, 700, ls = .04f) }
+        Box(Modifier.height(28.dp).then(if (hasSkin) sb.modifier else Modifier.nbf(1.dp, color)).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { T(tr(text), 12, sb.fg, 700, ls = .04f) }
     }
+}
 
 @Composable fun NSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     val curOn by rememberUpdatedState(on)
@@ -246,7 +266,10 @@ val LocalCompactAction = compositionLocalOf { false }
     val px = with(LocalDensity.current) { decodeSize.roundToPx() }.coerceAtLeast(1)
     val targetPx = when { px <= 160 -> 160; px <= 256 -> 256; px <= 512 -> 512; else -> 768 }
     val ctx = coil3.compose.LocalPlatformContext.current
-    Box(modifier.size(size).background(c.ph).then(if (border) Modifier.nb(1.dp, c.k) else Modifier), contentAlignment = Alignment.Center) {
+    val sk = SkinStore.active()
+    val coverMod = if (sk != null) Modifier.skinSurface(null, if (border) sk.coverBorder ?: sk.defaultBorder else null, sk.coverShape ?: sk.defaultShape, c, fallbackBg = c.ph)
+        else Modifier.background(c.ph).then(if (border) Modifier.nb(1.dp, c.k) else Modifier)
+    Box(modifier.size(size).then(coverMod), contentAlignment = Alignment.Center) {
         if (url == null) T(title.take(1).uppercase().ifEmpty { "♪" }, size.value * .42f, c.s, 800)
         else {
             val req = remember(url, targetPx) { coil3.request.ImageRequest.Builder(ctx).data(img(url, targetPx)).size(targetPx).build() }

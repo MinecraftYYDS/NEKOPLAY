@@ -67,8 +67,10 @@ import kotlinx.coroutines.launch
             }
         }) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                val showSidebar = !(nav.stack.lastOrNull() == Page.CoverFlow && nav.hideSidebar)
-                AnimatedVisibility(showSidebar,
+                val skinShell = SkinStore.active()?.shell
+                val sidePos = skinShell?.sidebarPos ?: "left"
+                val showSidebar = sidePos != "hidden" && !(nav.stack.lastOrNull() == Page.CoverFlow && nav.hideSidebar)
+                if (sidePos == "left") AnimatedVisibility(showSidebar,
                     enter = expandHorizontally(Motion.page()) + fadeIn(Motion.standard()),
                     exit = shrinkHorizontally(Motion.page()) + fadeOut(Motion.quick())) { Sidebar() }
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -79,6 +81,9 @@ import kotlinx.coroutines.launch
                         enter = androidx.compose.animation.slideInHorizontally(Motion.page()) { it } + fadeIn(Motion.standard()),
                         exit = androidx.compose.animation.slideOutHorizontally(Motion.standard()) { it } + fadeOut(Motion.quick())) { SidePanel() }
                 }
+                if (sidePos == "right") AnimatedVisibility(showSidebar,
+                    enter = expandHorizontally(Motion.page()) + fadeIn(Motion.standard()),
+                    exit = shrinkHorizontally(Motion.page()) + fadeOut(Motion.quick())) { Sidebar() }
             }
             PlayerBar()
         }
@@ -95,9 +100,16 @@ import kotlinx.coroutines.launch
     val rec by Store.recents.collectAsState()
     val liked = pls.firstOrNull { it.liked }
     val top = nav.stack.lastOrNull()
-    Column(Modifier.width(232.dp).fillMaxHeight().background(barBg()).drawBehind {
-        if (!Look.flat) drawRect(p.k, Offset(size.width - 3.dp.toPx(), 0f), Size(3.dp.toPx(), size.height))
-    }.padding(end = 3.dp)) {
+    val skinShell = SkinStore.active()?.shell
+    val sideW = (skinShell?.sidebarWidthDp ?: 232f).dp
+    val sideMod = if (skinShell != null) {
+        Modifier.width(sideW).fillMaxHeight().skinSurface(null, skinShell.sidebarBorder, null, p, fallbackBg = barBg())
+    } else {
+        Modifier.width(sideW).fillMaxHeight().background(barBg()).drawBehind {
+            if (!Look.flat) drawRect(p.k, Offset(size.width - 3.dp.toPx(), 0f), Size(3.dp.toPx(), size.height))
+        }.padding(end = 3.dp)
+    }
+    Column(sideMod) {
         // 桌面版的名字在标题栏里，侧边栏就不重复了
         if (!Plat.isDesktop) Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             T("NEKOPLAY", Fs.HEAD, w = 900, ls = .02f, modifier = Modifier.press { nav.player = false; nav.stack.clear(); nav.tab = 0 })

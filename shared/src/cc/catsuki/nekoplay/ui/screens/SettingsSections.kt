@@ -19,6 +19,7 @@ internal fun LazyListScope.settingsLookSection(nav: Nav, p: Pal, sysDark: Boolea
     item { SwitchRow("跟随系统", "跟随系统的深浅色设置", ThemePref.mode == 0) { ThemePref.set(if (it) 0 else if (sysDark) 2 else 1) } }
     item { SwitchRow("深色模式", if (ThemePref.mode == 0) "当前跟随系统，点击可手动切换" else "切换为暗色界面", if (ThemePref.mode == 0) sysDark else ThemePref.mode == 2) { ThemePref.set(if (it) 2 else 1) } }
     item { NavRow("主题", "界面风格：BenchLab 粗线框 / 无边框（默认）", Look.NAMES[Look.style]) { nav.sheet = SheetSpec("选择主题", null, Look.NAMES.mapIndexed { i, n -> SheetItem((if (i == Look.style) "✓  " else "    ") + n) { Look.set(i) } }) } }
+    item { NavRow("皮肤工坊", "全自定义边框、圆角切角、按钮皮肤、位置与 Z 轴层级", SkinStore.active()?.name ?: "未启用") { nav.push(Page.SkinStudio) } }
     item { ThemeStudioSection() }
     if (Plat.isDesktop) item { SwitchRow("自适应大小", "按窗口宽度自动微调界面比例（以 1280 宽为基准），拖大窗口更饱满、缩窄更紧凑", UiPref.autoScale) { UiPref.autoScale = it; UiPref.save() } }
     item {

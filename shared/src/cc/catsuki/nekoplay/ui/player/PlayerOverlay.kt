@@ -58,8 +58,15 @@ import androidx.compose.runtime.withFrameMillis
     val p = c
     var barW by remember { mutableFloatStateOf(1f) }
     val dens = LocalDensity.current
-    Box(Modifier.fillMaxWidth().height(60.dp).onSizeChanged { barW = it.width.toFloat().coerceAtLeast(1f) }) {
-        Row(Modifier.fillMaxSize().background(barBg()).drawBehind { if (!Look.flat) drawRect(p.l2, size = Size(size.width, 1.dp.toPx())) }
+    // 皮肤：悬浮底栏留出边距，背景 / 边框 / 形状按皮肤画
+    val sh = SkinStore.active()?.shell
+    val mm = if (sh?.miniBarPos == "floatBottom") sh.miniBarMarginDp else 0f
+    val outerMod = Modifier.fillMaxWidth().then(if (mm > 0f) Modifier.padding(horizontal = mm.dp, vertical = (mm * 0.4f).dp) else Modifier).height(60.dp)
+        .then(if (sh != null) Modifier.skinNode("bar.mini") else Modifier).onSizeChanged { barW = it.width.toFloat().coerceAtLeast(1f) }
+    val rowBgMod = if (sh != null) Modifier.skinSurface(sh.miniBarSurface, sh.miniBarBorder, sh.miniBarShape, p, fallbackBg = barBg())
+        else Modifier.background(barBg()).drawBehind { if (!Look.flat) drawRect(p.l2, size = Size(size.width, 1.dp.toPx())) }
+    Box(outerMod) {
+        Row(Modifier.fillMaxSize().then(rowBgMod)
             .press { SharedHero.capture("now:${t.id}", t.cover, t.title, tag = "mini"); nav.lyrics = false; nav.player = true }.padding(start = 14.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(t.cover, 40.dp, t.title, modifier = Modifier.heroAnchor("now:${t.id}", t.cover, t.title, tag = "mini", priority = 2).geomReveal(t.id))
             Spacer(Modifier.width(12.dp))
@@ -167,8 +174,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                 if (wideP) { Box(Modifier.weight(1f).fillMaxWidth()) { WidePlayerBody(t, st, showTr) { showTr = !showTr } }; return@Column }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     val d = LocalDensity.current
-                    val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                    val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+                    val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f); val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                     val w = boxW
                     val bottomPad = with(d) { WindowInsets.navigationBars.getBottom(d).toFloat() }
                     val ctrlH = with(d) { 156.dp.toPx() } + bottomPad
@@ -181,13 +187,13 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                     val coverDp = with(d) { coverNow.toDp() }
                     // 歌词列
                     // 歌词一直挂着（封面页时透明、不接收点击）：切到歌词页时已经排好版、停在当前句，不会先闪一下再跳
-                    Box(Modifier.fillMaxWidth().height(with(d) { (free - 68 * dp).coerceAtLeast(0f).toDp() }).offset(y = 68.dp)
+                    Box(Modifier.fillMaxWidth().height(with(d) { (free - 68 * dp).coerceAtLeast(0f).toDp() }).offset(y = 68.dp).skinNode("player.lyrics")
                         .graphicsLayer { alpha = ((ltState.value - .7f) / .3f).coerceIn(0f, 1f).let { it * it } }
                         .then(if (nav.lyrics) Modifier else Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } } })) {
                         Lyrics(t, showTr, active = nav.lyrics) { nav.lyrics = false }
                     }
                     // 封面：始终按大尺寸解码，切换封面/歌词全程仅在 graphicsLayer 做位移与缩放，0 重组；接入 heroAnchor 支持开合直飞
-                    Box(Modifier.graphicsLayer {
+                    Box(Modifier.skinNode("player.cover").graphicsLayer {
                         val lt = ltState.value
                         val cs = lerp(coverNow, 48 * dp, lt)
                         transformOrigin = TransformOrigin(0f, 0f)
@@ -215,7 +221,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                     }
                     // 标题：两套各在自己的位置淡入淡出
                     // 信息块：和封面左边对齐，宽度等于封面；爱心在歌名同一行最右，对齐封面右边缘
-                    if (showBigTitle) Column(Modifier.width(coverDp).graphicsLayer {
+                    if (showBigTitle) Column(Modifier.width(coverDp).skinNode("player.title").graphicsLayer {
                         val lt = ltState.value
                         translationX = (w - coverNow) / 2; translationY = nowTop + coverNow + 18 * dp - 12 * dp * lt; alpha = (1 - lt / .45f).coerceIn(0f, 1f)
                     }) {
@@ -239,13 +245,14 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                     }) { T(t.title, 16, w = 800, lh = 1.25f, lines = 2, modifier = Modifier.press(onLong = { copy(t.title, "歌名") }) {}); T(t.artist, 13, p.s, lh = 1.3f, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) }) }
                     // 控制组（两页位置完全一致）
                     val bx = BtnCtx(t, st, showTr) { showTr = !showTr }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(d) { ctrlH.toDp() })) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(d) { ctrlH.toDp() }).skinNode("player.controls")) {
                         Controls(t, st) { SlotRow(false, "left", bx); Spacer(Modifier.weight(1f)); SlotRow(false, "right", bx) }
                     }
                 }
             }
         }
         }
+    SkinLayersOverlay("player", 0f..399f)
     }
 }
 
@@ -289,9 +296,6 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
     }
 }
 
-// ======================= 歌词 =======================
-/** 解析好的歌词放内存里：切到歌词页、开关评论 / 队列时不用重新拉，也就不会闪 LOADING */
-
 @Composable internal fun WidePlayerBody(t: Track, st: PlayState, showTr: Boolean, toggleTr: () -> Unit) {
     val copy = rememberCopy()
     val nav = LocalNav.current
@@ -305,8 +309,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
     val queueOpen = nav.side == 2
     val queueAnim = animateFloatAsState(if (queueOpen) 1f else 0f, if (AnimStyle.off) androidx.compose.animation.core.snap() else spring(1f, Anim.stiff(Spring.StiffnessMediumLow)), label = "qOpen")
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val bodyW = maxWidth
-    val bodyH = maxHeight
+    val bodyW = maxWidth; val bodyH = maxHeight
     val sideKeys = PlayerLayout.keys(true, "side")
     val sideW0 = if (sideKeys.isEmpty()) 0.dp else 52.dp
     val chrome = 44.dp + 56.dp + sideW0 + 16.dp
@@ -322,11 +325,12 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
             Row(Modifier.padding(start = 56.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.width(cover + 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // 解码尺寸固定 560dp；接入 heroAnchor 支持从底部播放条直飞大封面
-                Box(Modifier.onPlaced { val ny = it.positionInRoot().y; if (kotlin.math.abs(ny - coverY) > 1f) coverY = ny }.heroAnchor("now:${t.id}", t.cover, t.title, isTarget = true)) {
+                Box(Modifier.skinNode("player.cover")
+                    .onPlaced { val ny = it.positionInRoot().y; if (kotlin.math.abs(ny - coverY) > 1f) coverY = ny }.heroAnchor("now:${t.id}", t.cover, t.title, isTarget = true)) {
                     CoverRevealSwitch(t.cover, cover, t.title, decodeSize = 560.dp, revealKey = t.id)
                 }
                 Spacer(Modifier.height(22.dp))
-                Row(Modifier.width(cover), verticalAlignment = Alignment.Top) {
+                Row(Modifier.width(cover).skinNode("player.title"), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         T(t.title, Fs.PAGE, w = 800, lh = 1.25f, lines = 2, modifier = Modifier.press(onLong = { copy(t.title, "歌名") }) {})
                         T(t.artist, 15, p.s, lh = 1.3f, lines = 2, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) })
@@ -340,7 +344,8 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                 }
                 Spacer(Modifier.height(10.dp))
                 val bottom = PlayerLayout.keys(true, "bottom")
-                Box(Modifier.fillMaxWidth()) { Controls(t, st, if (bottom.isEmpty()) null else ({ Spacer(Modifier.weight(1f)); SlotRow(true, "bottom", bx); Spacer(Modifier.weight(1f)) })) }
+                Box(Modifier.fillMaxWidth().skinNode("player.controls")) {
+                    Controls(t, st, if (bottom.isEmpty()) null else ({ Spacer(Modifier.weight(1f)); SlotRow(true, "bottom", bx); Spacer(Modifier.weight(1f)) })) }
             }
             // 按钮竖栏：贴在封面区右边、和控制条底部对齐，往上排
             // 自动隐藏：鼠标靠近（进入竖栏周围这块区域）才淡入，离开一会儿再淡出
@@ -371,7 +376,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
             }, label = "right") { ct ->
                 if (ct != null) CommentsBody(ct) { nav.comments = null }
                 // 歌词栏按目标宽度排版：队列展开 / 收起的动画过程中不重新换行，不会跳动
-                else Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(rightTarget)
+                else Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(rightTarget).skinNode("player.lyrics")
                     .padding(top = if (coverY < 0) 24.dp else with(dens) { (coverY - rightY).coerceAtLeast(0f).toDp() - 12.dp }.coerceAtLeast(0.dp), end = 24.dp)) { Lyrics(t, showTr) }
             }
         }
@@ -390,5 +395,6 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
             }
         }
     }
+    SkinLayersOverlay("player", 0f..399f)
     }
 }

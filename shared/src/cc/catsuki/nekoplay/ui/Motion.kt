@@ -62,6 +62,9 @@ object MotionEffects {
     /** 瀑布错峰入场与源点空间动效仅由外置 @type motion 插件提供；未安装动效插件时保持纯净轻量默认 */
     val listStaggerMs: Int get() = AnimStyle.pluginProfile?.listStaggerMs ?: 0
     val listSlideDp: Float get() = AnimStyle.pluginProfile?.listSlideDp ?: 0f
+    val listKeepRatio: Float get() = AnimStyle.pluginProfile?.listKeepRatio ?: 0f
+    val listMinAlpha: Float get() = AnimStyle.pluginProfile?.listMinAlpha ?: 0f
+    val listScrollInstant: Boolean get() = AnimStyle.pluginProfile?.listScrollInstant == true
     val originExpand: Boolean get() = !AnimStyle.off && AnimStyle.pluginProfile?.originExpand == true
     val originRipple: Boolean get() = !AnimStyle.off && AnimStyle.pluginProfile?.originRipple == true
     val originInherit: Boolean get() = !AnimStyle.off && AnimStyle.pluginProfile?.originInherit == true

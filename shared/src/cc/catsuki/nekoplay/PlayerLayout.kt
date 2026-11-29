@@ -117,16 +117,21 @@ class BtnCtx(val t: Track, val st: PlayState, val showTr: Boolean, val toggleTr:
                 if (prog != null) T(if (prog!! < 0) "…" else "${(prog!! * 100f).toInt()}", 12, p.p, 700, mono = true) else NIcon(NIcons.download, 22.dp, if (has) p.p else p.k)
             }
         }
-        "more" -> IconBtn(NIcons.more) { trackActions(nav, t) }
-        "comment" -> IconBtn(NIcons.comment) { nav.comments = if (nav.comments != null) null else t }  // 再点一次关掉
-        "queue" -> IconBtn(NIcons.queue) { nav.queue = true }
-        "card" -> IconBtn(NIcons.image) { nav.player = false; nav.push(Page.LyricCard(t)) }
-        "offset" -> IconBtn(NIcons.shift) { offsetSheet(nav, t) }
+        "more" -> IconBtn("btn.more", NIcons.more) { trackActions(nav, t) }
+        "comment" -> IconBtn("btn.comment", NIcons.comment) { nav.comments = if (nav.comments != null) null else t }  // 再点一次关掉
+        "queue" -> IconBtn("btn.queue", NIcons.queue) { nav.queue = true }
+        "card" -> IconBtn("btn.card", NIcons.image) { nav.player = false; nav.push(Page.LyricCard(t)) }
+        "offset" -> IconBtn("btn.offset", NIcons.shift) { offsetSheet(nav, t) }
     }
 }
 
-@Composable private fun IconBtn(icon: String, onClick: () -> Unit) =
-    Box(Modifier.size(44.dp).press(haptic = true, onClick = onClick), contentAlignment = Alignment.Center) { NIcon(icon, 22.dp) }
+@Composable private fun IconBtn(btnId: String, icon: String, onClick: () -> Unit) {
+    val sb = rememberSkinButton(btnId, "icon", defaultBg = Color.Transparent, defaultFg = c.k)
+    val hasSkin = SkinStore.resolveButton(btnId, "icon") != null
+    Box(Modifier.size(44.dp).press(haptic = true, onClick = onClick).then(if (hasSkin) sb.modifier else Modifier), contentAlignment = Alignment.Center) {
+        NIcon(sb.iconSpec ?: icon, sb.iconSizeDp?.dp ?: 22.dp, sb.fg)
+    }
+}
 
 @Composable private fun TextBtn(s: String, on: Boolean, onClick: () -> Unit) {
     val p = c

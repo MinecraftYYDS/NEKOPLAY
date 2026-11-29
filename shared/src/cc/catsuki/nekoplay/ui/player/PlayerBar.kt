@@ -51,9 +51,22 @@ import kotlinx.coroutines.flow.map
     val st by Engine.state.collectAsState()
     val liked by Store.likedIds.collectAsState()
     val t = st.current
-    Box(Modifier.fillMaxWidth().height(84.dp).background(barBg()).drawBehind {
-        if (!Look.flat) drawRect(p.k, Offset.Zero, Size(size.width, 3.dp.toPx()))
-    }) {
+    val sk = SkinStore.active()
+    val sh = sk?.shell
+    val floating = sh?.miniBarPos == "floatBottom"
+    val barMod = if (sk != null && sh != null) {
+        val m = sh.miniBarMarginDp
+        Modifier.fillMaxWidth()
+            .then(if (floating && m > 0f) Modifier.padding(horizontal = m.dp, vertical = (m * 0.6f).dp) else Modifier)
+            .height(84.dp)
+            .skinNode("bar.mini")
+            .skinSurface(sh.miniBarSurface, sh.miniBarBorder, sh.miniBarShape, p, fallbackBg = barBg())
+    } else {
+        Modifier.fillMaxWidth().height(84.dp).background(barBg()).drawBehind {
+            if (!Look.flat) drawRect(p.k, Offset.Zero, Size(size.width, 3.dp.toPx()))
+        }
+    }
+    Box(barMod) {
     Row(Modifier.fillMaxSize().padding(top = 3.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         // 左：封面 + 歌名（切歌时丝滑上下滑入淡入淡出）
         AnimatedContent(t, Modifier.width(300.dp), contentKey = { it?.id ?: "" }, transitionSpec = {
@@ -74,25 +87,36 @@ import kotlinx.coroutines.flow.map
         // 中：控制 + 进度
         Column(Modifier.weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).press { Engine.cycleMode(); nav.toast = listOf("列表循环", "单曲循环", "随机播放")[Engine.state.value.mode.ordinal] }, contentAlignment = Alignment.Center) {
-                    NIcon(when (st.mode) { Mode.LOOP_ALL -> NIcons.modeSeq; Mode.LOOP_ONE -> NIcons.modeOne; Mode.SHUFFLE -> NIcons.modeShuffle }, 18.dp, p.s)
+                val modeSb = rememberSkinButton("btn.mode", "transport", defaultBg = Color.Transparent, defaultFg = p.s)
+                Box(Modifier.size(36.dp).press { Engine.cycleMode(); nav.toast = listOf("列表循环", "单曲循环", "随机播放")[Engine.state.value.mode.ordinal] }.then(modeSb.modifier),
+                    contentAlignment = Alignment.Center) {
+                    NIcon(modeSb.iconSpec ?: when (st.mode) { Mode.LOOP_ALL -> NIcons.modeSeq; Mode.LOOP_ONE -> NIcons.modeOne; Mode.SHUFFLE -> NIcons.modeShuffle },
+                        modeSb.iconSizeDp?.dp ?: 18.dp, modeSb.fg)
                 }
                 Spacer(Modifier.width(14.dp))
-                Box(Modifier.size(36.dp).holdScrub(-1, enabled = !st.fm && t != null) { if (st.fm) Engine.fmTrash() else Engine.prev() }, contentAlignment = Alignment.Center) { NIcon(if (st.fm) NIcons.trash else NIcons.prev, 18.dp, if (ScrubController.dir < 0) p.p else p.k) }
+                val prevSb = rememberSkinButton("btn.prev", "transport", defaultBg = Color.Transparent, defaultFg = if (ScrubController.dir < 0) p.p else p.k)
+                Box(Modifier.size(36.dp).holdScrub(-1, enabled = !st.fm && t != null) { if (st.fm) Engine.fmTrash() else Engine.prev() }.then(prevSb.modifier),
+                    contentAlignment = Alignment.Center) { NIcon(prevSb.iconSpec ?: if (st.fm) NIcons.trash else NIcons.prev, prevSb.iconSizeDp?.dp ?: 18.dp, prevSb.fg) }
                 Spacer(Modifier.width(14.dp))
-                Box(Modifier.size(40.dp).press(.94f) { Engine.toggle() }.background(p.p), contentAlignment = Alignment.Center) {
+                val playSb = rememberSkinButton("btn.play", "primary", active = st.playing, defaultBg = p.p, defaultFg = Color.White)
+                val hasSkin = SkinStore.active() != null
+                Box(Modifier.size(40.dp).press(.94f) { Engine.toggle() }.then(if (hasSkin) playSb.modifier else Modifier.background(p.p)), contentAlignment = Alignment.Center) {
                     AnimatedContent(st.playing, transitionSpec = {
                         (fadeIn(Motion.quick()) + scaleIn(Motion.standard(), initialScale = if (MotionEffects.pageScale) .75f else 1f)) togetherWith
                             (fadeOut(Motion.quick()) + scaleOut(Motion.quick(), targetScale = if (MotionEffects.pageScale) .75f else 1f))
                     }, label = "playIcon") { playing ->
-                        NIcon(if (playing) NIcons.pause else NIcons.play, 18.dp, Color.White)
+                        NIcon(playSb.iconSpec ?: if (playing) NIcons.pause else NIcons.play, playSb.iconSizeDp?.dp ?: 18.dp, playSb.fg)
                     }
                 }
                 Spacer(Modifier.width(14.dp))
-                Box(Modifier.size(36.dp).holdScrub(1, enabled = t != null) { Engine.next() }, contentAlignment = Alignment.Center) { NIcon(NIcons.next, 18.dp, if (ScrubController.dir > 0) p.p else p.k) }
+                val nextSb = rememberSkinButton("btn.next", "transport", defaultBg = Color.Transparent, defaultFg = if (ScrubController.dir > 0) p.p else p.k)
+                Box(Modifier.size(36.dp).holdScrub(1, enabled = t != null) { Engine.next() }.then(nextSb.modifier),
+                    contentAlignment = Alignment.Center) { NIcon(nextSb.iconSpec ?: NIcons.next, nextSb.iconSizeDp?.dp ?: 18.dp, nextSb.fg) }
                 if (ScrubController.dir != 0) T((if (ScrubController.dir > 0) " >> " else " << ") + "%.1f×".format(ScrubController.rate), 11, p.p, 700, mono = true)
                 Spacer(Modifier.width(14.dp))
-                Box(Modifier.size(36.dp).press { if (t != null) trackActions(nav, t) }, contentAlignment = Alignment.Center) { NIcon(NIcons.more, 18.dp, p.s) }
+                val moreSb = rememberSkinButton("btn.more", "transport", defaultBg = Color.Transparent, defaultFg = p.s)
+                Box(Modifier.size(36.dp).press { if (t != null) trackActions(nav, t) }.then(moreSb.modifier), contentAlignment = Alignment.Center) { NIcon(moreSb.iconSpec ?: NIcons.more,
+                    moreSb.iconSizeDp?.dp ?: 18.dp, moreSb.fg) }
             }
             Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PosText(p.p, Modifier.width(44.dp))
