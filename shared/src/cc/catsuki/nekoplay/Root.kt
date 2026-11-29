@@ -259,6 +259,7 @@ object Boot {
             if (!wide) CommentSheet() // PC 宽屏：评论放在右栏
             ActionSheet(wide)
             InputDialog()
+            PluginConsentDialog()
             UpdateDialog(wide)
             AnimatedVisibility(nav.toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (hasTrack) 150.dp else 90.dp, start = 24.dp, end = 24.dp).navigationBarsPadding(),
                 enter = fadeIn(Motion.standard()) + slideInVertically(Motion.standard()) { it / 2 } + scaleIn(Motion.standard(), initialScale = if (MotionEffects.pageScale) .95f else 1f),

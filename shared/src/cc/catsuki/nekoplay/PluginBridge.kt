@@ -26,8 +26,11 @@ object PluginBridge {
         "player.read", "player.control", "library.read", "ui.toast", "ui.open", "ui.openUrl", "ui.refresh",
         "timer", "entries.nav", "entries.home", "actions.track", "events.track", "events.play", "events.like",
         "nodes.switch", "nodes.slider", "nodes.select", "nodes.input", "nodes.image", "nodes.item", "nodes.progress", "nodes.tracks",
-        "lyric.transform", "page.route",
+        "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query",
     )
+    /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
+    val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
+    fun hookAllowed(s: JsSource, fn: String) = HOOK_PERMS[fn]?.let { s.allowed(it) } ?: true
 
     /** 插件挂到界面上的入口（侧栏 / 曲库列表、主页快捷入口），点了打开插件页面并带上 route */
     class Entry(val pid: String, val id: String, val title: String, val icon: String, val where: Set<String>, val route: String)
@@ -72,12 +75,17 @@ object PluginBridge {
             .put("position", Engine.position.value).put("queueSize", st.queue.size).put("track", st.current?.let { trackJson(it) } ?: JSONObject.NULL).toString()
     }
 
+    private val lastToast = HashMap<String, Long>()
+    /** 文本按 UTF-8 取字节；enc 为 base64 时先解码 */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    private fun bytesOf(v: String, enc: String?) = if (enc == "base64") kotlin.io.encoding.Base64.decode(v) else v.encodeToByteArray()
+
     private val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
     /** 播放控制要回到主线程（安卓播放器只能在主线程操作） */
     private fun onMain(block: () -> Unit) { main.launch { runCatching(block) } }
 
     private fun need(s: JsSource, vararg perms: String) {
-        if (perms.none { it in s.permissions }) throw SourceError("插件「${s.name}」未声明 ${perms.first()} 权限")
+        if (perms.none { s.allowed(it) }) throw SourceError("插件「${s.name}」没有 ${perms.first()} 权限（未声明或已被收回）")
     }
 
     /** 注入 __nk3：v3 宿主函数（在 JsSource.start 里调用） */
@@ -119,7 +127,15 @@ object PluginBridge {
                     else -> "[]"
                 }
             }
-            function("ui") { args -> ui.tryEmit(UiReq(s.id, args[0] as String, (args.getOrNull(1) as? String).orEmpty())); null }
+            function("ui") { args ->
+                val kind = args[0] as String
+                // 提示限流：同一个插件 1.5 秒内只弹一条，防止刷屏
+                if (kind == "toast") { val now = System.currentTimeMillis(); if (now - (lastToast[s.id] ?: 0L) < 1500) return@function null; lastToast[s.id] = now }
+                ui.tryEmit(UiReq(s.id, kind, (args.getOrNull(1) as? String).orEmpty().take(4000))); null
+            }
+            function("allowed") { args -> s.allowed(PluginPerms.normalize(listOf(args[0] as String)).first()) }
+            function("hash") { args -> Sha.hex(Sha.hash(args[0] as String, bytesOf(args[1] as String, args.getOrNull(2) as? String))) }
+            function("hmac") { args -> Sha.hex(Sha.hmac(args[0] as String, bytesOf(args[1] as String, args.getOrNull(3) as? String), bytesOf(args[2] as String, args.getOrNull(3) as? String))) }
             function("timer") { args -> s.timerStart((args[0] as Number).toLong(), (args[1] as Number).toLong(), args[2] as Boolean); null }
             function("untimer") { args -> s.timerStop((args[0] as Number).toLong()); null }
         }
@@ -138,7 +154,12 @@ object PluginBridge {
           nk.library = { playlists: () => JSON.parse(__nk3.library('playlists')), likedIds: () => JSON.parse(__nk3.library('likedIds')),
             recent: (n) => JSON.parse(__nk3.library('recent', n || 100)) };
           nk.ui = { toast: (m) => __nk3.ui('toast', String(m)), open: (t) => __nk3.ui('open', String(t)), openUrl: (u) => __nk3.ui('url', String(u)),
-            refresh: () => __nk3.ui('refresh', '') };
+            refresh: () => __nk3.ui('refresh', ''), copy: (t) => __nk3.ui('copy', String(t)) };
+          // 摘要 / 签名：输出小写十六进制；enc: 'base64' 表示输入是 base64
+          nk.crypto = { sha1: (d, enc) => __nk3.hash('sha1', String(d), enc || null), sha256: (d, enc) => __nk3.hash('sha256', String(d), enc || null),
+            hmac: (alg, key, d, enc) => __nk3.hmac(String(alg), String(key), String(d), enc || null) };
+          // 插件自己的权限是否生效（用户可能在详情页收回了），没有就降级
+          nk.perms = { has: (p) => !!__nk3.allowed(String(p)) };
           const T = {}; let tid = 0;
           const oops = (e) => nk.log('timer', String(e));
           globalThis.__fire = (id) => { const t = T[id]; if (!t) return; if (!t.rep) delete T[id];
@@ -158,7 +179,7 @@ object PluginBridge {
         val wait = if (repeat) ms.coerceAtLeast(1000) else ms.coerceAtLeast(50)
         do {
             delay(wait)
-            s.lock.withLock { s.touch(); s.js?.evaluate<Any?>("__fire($id)", filename = "timer.js") }
+            s.lock.withLock { s.touch(); s.js?.let { q -> s.runJs(q, "__fire($id)", "timer.js") } }
         } while (repeat && isActive)
         if (!repeat) s.timerDone(id)
     }

@@ -15,3 +15,6 @@ object TestEnv {
         ready = true
     }
 }
+
+/** 测试用：导入并授予脚本声明的全部权限（相当于用户在确认框里全部同意） */
+suspend fun Plugins.importAll(text: String): JsSource = import(text, PluginPerms.inspect(text).declared, "file")

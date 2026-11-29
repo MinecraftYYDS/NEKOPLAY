@@ -152,7 +152,7 @@ object Backup {
 
     suspend fun apply(root: JSONObject): Long = withContext(Dispatchers.IO) {
         if (!root.has("v") || !root.has("ui")) throw Exception("这不是 NEKOPLAY 的配置文件")
-        root.optJSONObject("scripts")?.let { sc -> sc.keys().forEach { id -> runCatching { Plugins.import(sc.getString(id)) } } }
+        root.optJSONObject("scripts")?.let { sc -> sc.keys().forEach { id -> runCatching { sc.getString(id).let { t -> Plugins.import(t, PluginPerms.declaredIn(t), "restore") } } } }
         for (name in SETS + listOf("ncm", "qq", "kugou", "davmusic") + root.keys().asSequence().filter { it.startsWith("plugin_") }) {
             val o = root.optJSONObject(name) ?: continue
             val e = Plat.prefs(name).edit()

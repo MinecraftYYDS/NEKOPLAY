@@ -57,6 +57,8 @@ object Plugins {
         off = prefs.getStringSet("off", null) ?: emptySet()
         list.value = (dir.listFiles() ?: emptyArray()).filter { it.extension == "js" }.sortedBy { it.name }.map { JsSource(it) }
         loaded = true; bump()
+        // 老版本装的插件没有授予记录：按「声明的都授予、都看过」迁移，之后更新只问新增的权限
+        list.value.forEach { if (PluginPerms.granted(it.id) == null) PluginPerms.record(it.id, it.declared, it.declared) }
         // 按需启动：已有 caps 缓存的插件不立即创建 QuickJS；首次安装的插件后台跑一次拿 caps；5 分钟未用自动释放
         // @background true 的插件（定时任务、听歌记录这类）启动时就跑起来
         val needWarm = enabled.filter { it.caps.isEmpty() || it.background }
@@ -114,7 +116,7 @@ object Plugins {
 
     /** 向所有启用的功能插件派发轻量生命周期事件（如 onTrackChange / onPlayState） */
     fun emitEvent(fn: String, payload: JSONObject) {
-        val targets = enabledFeatures.filter { it.caps.isEmpty() || it.has(fn) }
+        val targets = enabledFeatures.filter { (it.caps.isEmpty() || it.has(fn)) && PluginBridge.hookAllowed(it, fn) }
         if (targets.isEmpty()) return
         scope.launch {
             targets.forEach { s -> runCatching { if (s.start() && s.has(fn)) s.call(fn, payload) } }
@@ -122,7 +124,7 @@ object Plugins {
     }
     /** 功能插件歌词后处理管道（如罗马音/排版清洗/翻译增强） */
     suspend fun transformLyric(track: Track, data: LyricData): LyricData {
-        val targets = enabledFeatures.filter { it.caps.isEmpty() || it.has("transformLyric") }
+        val targets = enabledFeatures.filter { (it.caps.isEmpty() || it.has("transformLyric")) && PluginBridge.hookAllowed(it, "transformLyric") }
         if (targets.isEmpty()) return data
         var cur = data
         val tObj = JSONObject().put("id", track.id).put("title", track.title).put("artist", track.artist).put("album", track.album)
@@ -177,16 +179,27 @@ object Plugins {
     }
 
     /** 导入脚本：检查开头的 @id 与 @minHost，同 id 覆盖旧版本；导入后自动刷新账号与曲库 */
-    suspend fun import(text: String): JsSource = withContext(Dispatchers.IO) {
+    /**
+     * approved：用户在权限确认框里同意的权限（见 PluginPerms.needConsent，没有要确认的就传空集）；
+     * shown：确认框里给用户看过的权限（默认等于 approved）；origin：来源（sub:地址 / url:地址 / file / restore）
+     */
+    suspend fun import(text: String, approved: Set<String>, origin: String, shown: Set<String> = approved): JsSource = withContext(Dispatchers.IO) {
         val id = Regex("""^\s*//\s*@id\s+([A-Za-z0-9_\-]+)\s*$""", RegexOption.MULTILINE).find(text.take(4000))?.groupValues?.get(1)
             ?: throw SourceError("不是 NEKOPLAY 插件：脚本开头要有「// @id 名字」")
-        get(id)?.close()?.join()
-        val f = File(dir, "$id.js"); f.writeTextAtomic(text)
+        val old = get(id)
+        old?.close()?.join()
+        val f = File(dir, "$id.js")
+        val oldText = if (f.exists()) f.readText() else null
+        val oldGrant = PluginPerms.granted(id); val oldSeen = PluginPerms.seen(id)
+        fun rollback() { if (oldText != null) f.writeTextAtomic(oldText) else f.delete(); if (oldGrant != null) PluginPerms.record(id, oldGrant, oldSeen) else PluginPerms.forget(id) }
+        f.writeTextAtomic(text)
         val s = JsSource(f)
-        if (!s.hostCompatible) { f.delete()
+        PluginPerms.record(id, PluginPerms.grantAfter(id, s.declared, approved), oldSeen + shown)
+        if (!s.hostCompatible) { rollback()
             throw SourceError(if (s.apiVersion > PluginBridge.API) "插件需要更新的 NEKOPLAY（插件接口 v${s.apiVersion}，当前支持 v${PluginBridge.API}）"
                 else "插件需要 NEKOPLAY v${s.minHost} 或更高版本（当前 v$APP_VERSION）") }
-        if (!s.start()) { f.delete(); throw SourceError("脚本运行出错：${s.error}") }
+        if (!s.start()) { rollback(); throw SourceError("脚本运行出错：${s.error}") }
+        prefs.edit().putString("origin_$id", origin).apply()
         list.value = list.value.filter { it.id != id } + s
         val baseOff = off - id
         off = if (s.isMotion) baseOff + list.value.filter { it.isMotion && it.id != id }.map { it.id } else baseOff
@@ -195,14 +208,17 @@ object Plugins {
         if (s.isSource) scheduleRefresh()
         s
     }
-    suspend fun importUrl(url: String): JsSource {
-        val text = withContext(Dispatchers.IO) { SourceApi.http.newCall(Request.Builder().url(url.trim()).build()).execute().use { r -> if (!r.isSuccessful) throw SourceError("下载失败：HTTP ${r.code}"); r.body?.string() ?: "" } }
-        return import(text)
+    /** 下载脚本文本（导入前先给用户看权限） */
+    suspend fun download(url: String): String = withContext(Dispatchers.IO) {
+        SourceApi.http.newCall(Request.Builder().url(url.trim()).build()).execute().use { r -> if (!r.isSuccessful) throw SourceError("下载失败：HTTP ${r.code}"); r.body?.string() ?: "" }
     }
+    /** 插件从哪来：sub:订阅脚本地址 / url:网址 / file / restore（老版本装的没有记录） */
+    fun originOf(id: String): String = prefs.getString("origin_$id", null) ?: ""
     fun delete(id: String) {
         val wasSource = get(id)?.isSource != false
         get(id)?.close()
         File(dir, "$id.js").delete()
+        PluginPerms.forget(id); prefs.edit().remove("origin_$id").apply()
         list.value = list.value.filter { it.id != id }
         off = off - id; prefs.edit().putStringSet("off", off).apply()
         bump()
@@ -303,7 +319,7 @@ object Plugins {
     /** 歌词后处理用的曲目信息：优先取队列里的（有歌名歌手，翻译插件可以拿来做上下文） */
     fun trackFor(id: String): Track = Engine.state.value.let { st -> st.current?.takeIf { it.id == id } ?: st.queue.firstOrNull { it.id == id } }
         ?: Track(id, "", "", "", 0, null)
-    fun hasLyricTransform(): Boolean = enabledFeatures.any { it.caps.isEmpty() || it.has("transformLyric") }
+    fun hasLyricTransform(): Boolean = enabledFeatures.any { (it.caps.isEmpty() || it.has("transformLyric")) && PluginBridge.hookAllowed(it, "transformLyric") }
     suspend fun playlistTracks(id: String): List<Track> = tracksOf(pidOf(id), of(id).call("playlist", raw(id)))
     suspend fun album(id: String): Pair<Album, List<Track>> {
         val pid = pidOf(id); val r = of(id).call("album", raw(id)) as? JSONObject ?: JSONObject()

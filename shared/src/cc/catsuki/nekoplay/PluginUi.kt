@@ -62,8 +62,8 @@ internal fun kindIcon(kind: String): String = when (kind.lowercase()) { "motion"
                     }
                     OutlineBtn(if (updating) "更新中…" else "全部更新", height = 40.dp, size = 13, pad = 14.dp) {
                         if (!updating) { updating = true; scope.launch {
-                            val r = ups.map { runCatching { PluginSubs.install(it) } }
-                            nav.toast = "已更新 ${r.count { it.isSuccess }} 个" + r.firstOrNull { it.isFailure }?.exceptionOrNull()?.let { "，失败：${it.message}" }.orEmpty()
+                            val (n, ask) = updateAllQuiet(ups)
+                            nav.toast = "已更新 $n 个" + if (ask.isEmpty()) "" else "；${ask.joinToString("、")} 需要新权限，请到详情页逐个更新"
                             Store.refreshAll(); updating = false
                         } }
                     }

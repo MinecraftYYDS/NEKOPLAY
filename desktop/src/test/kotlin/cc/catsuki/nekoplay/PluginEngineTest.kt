@@ -52,7 +52,7 @@ class PluginEngineTest {
     """.trimIndent()
 
     @Test fun metaAndCapsAreRead() = runBlocking {
-        val s = Plugins.import(script(server.url("").toString().trimEnd('/')))
+        val s = Plugins.importAll(script(server.url("").toString().trimEnd('/')))
         assertEquals("unittest", s.id)
         assertEquals("测试插件", s.name)
         assertEquals("1.0.0", s.version)
@@ -62,7 +62,7 @@ class PluginEngineTest {
     }
 
     @Test fun hostHttpStoreAndMd5() = runBlocking {
-        val s = Plugins.import(script(server.url("").toString().trimEnd('/')))
+        val s = Plugins.importAll(script(server.url("").toString().trimEnd('/')))
         val r = s.call("echo", "你好") as JSONObject
         assertEquals(200, r.getInt("status"))
         assertEquals("POST", r.getJSONObject("json").getString("method"))
@@ -73,7 +73,7 @@ class PluginEngineTest {
     }
 
     @Test fun slowCallDoesNotBlockOthers() = runBlocking {
-        val s = Plugins.import(script(server.url("").toString().trimEnd('/')))
+        val s = Plugins.importAll(script(server.url("").toString().trimEnd('/')))
         val slow = async { s.call("slow") }
         kotlinx.coroutines.delay(200)
         val t0 = System.currentTimeMillis()
@@ -83,7 +83,7 @@ class PluginEngineTest {
     }
 
     @Test fun scriptErrorsBecomeNcmError() = runBlocking {
-        val s = Plugins.import(script(server.url("").toString().trimEnd('/')))
+        val s = Plugins.importAll(script(server.url("").toString().trimEnd('/')))
         val e = assertFailsWith<SourceError> { s.call("boom") }
         assertEquals("出错了", e.message)
     }

@@ -33,7 +33,7 @@ object MediaHeaders {
     private fun cleanHosts(o: JSONObject): List<String> {
         val hs = o.optJSONArray("hosts") ?: return emptyList()
         return (0 until hs.length()).map { hs.optString(it).trim().lowercase().trimStart('.') }
-            .filter { h -> '.' in h && h.all { it.isLetterOrDigit() || it == '.' || it == '-' } && !JsSource.isPrivateHost(h) }
+            .filter { h -> '.' in h && h.all { it.isLetterOrDigit() || it == '.' || it == '-' } && !PluginNet.isPrivateHost(h) }
     }
     private fun cleanHeaders(o: JSONObject?): Map<String, String> {
         if (o == null) return emptyMap()
@@ -84,11 +84,11 @@ object MediaHeaders {
         for (r in rules()) if (r.matches(h)) r.headers.forEach { (k, v) -> if (k !in out) out[k] = v }
         return out
     }
-    fun forUrl(url: String): Map<String, String> = forHost(JsSource.hostOf(url))
+    fun forUrl(url: String): Map<String, String> = forHost(PluginNet.hostOf(url))
 
     /** 封面按显示像素取合适尺寸的缩略图地址；没有规则命中时只把 http 升级为 https */
     fun resize(url: String, px: Int): String {
-        val host = JsSource.hostOf(url)
+        val host = PluginNet.hostOf(url)
         val base = url.substringBefore('?')
         val rule = rules().firstOrNull { r ->
             val im = r.image ?: return@firstOrNull false

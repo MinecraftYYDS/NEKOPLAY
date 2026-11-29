@@ -22,7 +22,7 @@ class PluginApiV3Test {
 
     @Test fun hostFeaturesAndContributions() = runBlocking {
         TestEnv.init()
-        val s = Plugins.import(plugin("_v3_contrib", "storage", """
+        val s = Plugins.importAll(plugin("_v3_contrib", "storage", """
             nk.registerFeature({
               entries: [{ id: 'main', title: '我的工具', icon: 'chart', where: ['nav', 'home'] }, { id: 'x' }, { title: '没有 id 的会被忽略' }],
               actions: [{ id: 'share', title: '分享这首' }],
@@ -51,7 +51,7 @@ class PluginApiV3Test {
 
     @Test fun timersRunAndCanBeCleared() = runBlocking {
         TestEnv.init()
-        val s = Plugins.import(plugin("_v3_timer", "storage", """
+        val s = Plugins.importAll(plugin("_v3_timer", "storage", """
             let n = 0, iv = 0;
             nk.registerFeature({
               async sleepy() { const t0 = Date.now(); await nk.sleep(120); return Date.now() - t0; },
@@ -81,8 +81,8 @@ class PluginApiV3Test {
               skip() { nk.player.next(); return true; },
             });
         """.trimIndent()
-        val none = Plugins.import(plugin("_v3_noperm", "storage", body))
-        val read = Plugins.import(plugin("_v3_read", "player.read, library.read", body))
+        val none = Plugins.importAll(plugin("_v3_noperm", "storage", body))
+        val read = Plugins.importAll(plugin("_v3_read", "player.read, library.read", body))
         try {
             assertTrue(runCatching { none.call("state") }.exceptionOrNull()?.message?.contains("player.read") == true)
             assertTrue(runCatching { none.call("liked") }.exceptionOrNull()?.message?.contains("library.read") == true)

@@ -54,13 +54,7 @@ internal fun LazyListScope.discoverSection(nav: Nav, avail: List<PluginSubs.Item
         if (installing == i.id) T(tr("安装中…"), 12, p.s)
         else OutlineBtn("安装", height = 38.dp, size = 13, pad = 14.dp) {
             if (installing != null) return@OutlineBtn
-            confirmPluginNotice(nav) {
-                installing = i.id
-                scope.launch {
-                    runCatching { PluginSubs.install(i) }.onSuccess { nav.toast = "已安装「${it.name}」${it.version}"; Store.refreshAll() }.onFailure { nav.toast = "安装失败：${it.message}" }
-                    installing = null
-                }
-            }
+            confirmPluginNotice(nav) { installFromSub(nav, i) { b -> installing = if (b) i.id else null } }
         }
     }
 }
@@ -73,8 +67,7 @@ internal fun LazyListScope.subsSection(nav: Nav) {
         var subUrl by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
-        fun done(r: Result<JsSource>) { busy = false; r.onSuccess { nav.toast = "已导入${it.kind.label}「${it.name}」${it.version}"; Store.refreshAll() }.onFailure { nav.toast = "导入失败：${it.message}" } }
-        val picker = Plat.impl.filePicker { bytes -> busy = true; scope.launch { done(runCatching { Plugins.import(bytes.decodeToString()) }) } }
+        val picker = Plat.impl.filePicker { bytes -> importScript(nav, bytes.decodeToString(), "file") { busy = it } }
         Column {
             Column(Modifier.padding(top = 22.dp, bottom = 4.dp)) {
                 TagRow(tr("订阅"), 12.dp) { LinkBtn(if (PluginSubs.loading) "刷新中…" else "刷新", 13) { if (!PluginSubs.loading) scope.launch { PluginSubs.refresh() } } }
@@ -102,7 +95,14 @@ internal fun LazyListScope.subsSection(nav: Nav) {
             T(tr("导入不在订阅里的插件脚本（.js）。请只导入可信来源的脚本。"), 13, p.s, lines = 2, lh = 1.5f)
             InputLine(url, { url = it }, "https://…/xxx.js", if (busy) "导入中…" else "从网址导入") {
                 if (busy || !url.trim().startsWith("http")) return@InputLine
-                confirmPluginNotice(nav) { busy = true; scope.launch { done(runCatching { Plugins.importUrl(url) }.onSuccess { url = "" }) } }
+                confirmPluginNotice(nav) {
+                    busy = true
+                    val u = url.trim()
+                    scope.launch {
+                        runCatching { Plugins.download(u) }.onSuccess { t -> importScript(nav, t, "url:$u") { b -> busy = b; if (!b) url = "" } }
+                            .onFailure { busy = false; nav.toast = "导入失败：${it.message}" }
+                    }
+                }
             }
             if (picker != null) Box(Modifier.padding(top = 10.dp)) { OutlineBtn(if (busy) "导入中…" else "从文件导入…", height = 44.dp, size = 14, pad = 16.dp) { if (!busy) confirmPluginNotice(nav) { picker() } } }
         }

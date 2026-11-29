@@ -13,6 +13,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -57,15 +58,21 @@ class JsSource(val file: File) {
     val minHost: String get() = meta["minHost"].orEmpty()
     /** 常驻插件（// @background true）：启动 App 时就运行，用于定时任务、后台记录 */
     val background: Boolean get() = meta["background"]?.lowercase() == "true"
-    val permissions: Set<String> get() = meta["permissions"]?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
-    private val declaresNet get() = "network" in permissions || "net" in permissions || "http" in permissions
+    /** 头注释 @permissions 声明的权限（标准名，见 PluginPerms） */
+    val permissions: Set<String> get() = PluginPerms.normalize(meta["permissions"]?.split(',') ?: emptyList())
     /**
-     * 网络权限守门：API v2 插件（任何类型）必须在 @permissions 里声明 network 才能联网；
-     * v1 旧脚本保持兼容：音源插件或没写 @permissions 的默认允许
+     * 实际声明（含 v1 旧脚本的隐含权限：音源插件或没写 @permissions 的默认可联网，且不限局域网）。
+     * API v2 起任何类型都必须显式声明 network / lan。
      */
-    val canNetwork: Boolean get() = if (apiVersion >= 2) declaresNet else isSource || permissions.isEmpty() || declaresNet
-    /** 访问本机 / 局域网地址：API v2 插件需额外声明 lan（自建服务器类插件用），v1 旧脚本不限制 */
-    val canLan: Boolean get() = apiVersion < 2 || "lan" in permissions || "local-network" in permissions
+    val declared: Set<String> get() = permissions + (if (apiVersion >= 2) emptySet() else setOfNotNull(if (isSource || permissions.isEmpty()) "network" else null, "lan"))
+    /** 用户授予的权限；老版本装的插件没有记录时按「声明的都授予」 */
+    val granted: Set<String> get() = PluginPerms.granted(id) ?: declared
+    /** 实际生效 = 声明 ∩ 授予；播放控制包含读取播放状态 */
+    fun allowed(p: String): Boolean = (p in declared && p in granted) || (p == "player.read" && allowed("player.control"))
+    val canNetwork: Boolean get() = allowed("network")
+    val canLan: Boolean get() = allowed("lan")
+    /** @hosts 网络白名单（空 = 不限公网域名） */
+    val hosts: List<String> get() = PluginPerms.hostsIn(meta)
     /** 宿主够新：@minHost 不高于本体版本，@api 不高于本体支持的接口版本 */
     val hostCompatible: Boolean get() = apiVersion <= PluginBridge.API && (minHost.isEmpty() || !PluginSubs.newer(minHost, APP_VERSION))
     /** 功能插件绑定的扩展槽位标识（头注释 // @feature coverflow 等） */
@@ -123,14 +130,16 @@ class JsSource(val file: File) {
         if (js != null) return true
         try {
             val q = QuickJs.create(Dispatchers.Default)
+            q.memoryLimit = MEMORY_LIMIT
             installHost(q)
             PluginBridge.install(this, q)
-            q.evaluate<Any?>(prelude(), filename = "prelude.js")
-            q.evaluate<Any?>(PluginBridge.prelude, filename = "prelude3.js")
-            q.evaluate<Any?>(file.readText(), filename = file.name)
-            val c = JSONArray(q.evaluate<String>("__caps()")).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
-            val m = q.evaluate<String>("__media()")
-            val ct = q.evaluate<String>("__contrib()")
+            watch(q)
+            runJs(q, prelude(), "prelude.js")
+            runJs(q, PluginBridge.prelude, "prelude3.js")
+            runJs(q, file.readText(), file.name)
+            val c = JSONArray(runJs(q, "__caps()", "caps.js") as String).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+            val m = runJs(q, "__media()", "media.js") as String
+            val ct = runJs(q, "__contrib()", "contrib.js") as String
             caps = c; media = MediaHeaders.parse(m); contrib = JSONObject(ct)
             Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).putString(contribKey, ct).apply()
             js = q; error = null
@@ -139,6 +148,32 @@ class JsSource(val file: File) {
         } catch (e: Throwable) {
             error = e.message ?: e.toString(); Debug.log("js:$id", 0, 0, "start", error ?: ""); false
         }
+    }
+
+    /*
+     * 看门狗：脚本同步代码一次最多跑 SYNC_LIMIT 毫秒（死循环、超大计算），超过就打断并关掉插件。
+     * 等网络 / 定时器不算——那些在 evaluate 外面等。
+     */
+    @kotlin.concurrent.Volatile private var evalSince = 0L
+    @kotlin.concurrent.Volatile private var killed = false
+    private fun watch(q: QuickJs) {
+        killed = false
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                val t = evalSince
+                if (t > 0 && System.currentTimeMillis() - t > SYNC_LIMIT) { killed = true; runCatching { q.interruptEvaluation() } }
+            }
+        }
+    }
+    /** 所有 evaluate 都走这里（调用方已经拿着 lock） */
+    internal suspend fun runJs(q: QuickJs, code: String, file: String): Any? {
+        evalSince = System.currentTimeMillis()
+        try { return q.evaluate<Any?>(code, filename = file) }
+        catch (e: Throwable) {
+            if (killed) { error = "脚本长时间占用（超过 ${SYNC_LIMIT / 1000} 秒，可能是死循环），已停止"; closer.launch { close() }; throw SourceError(error!!) }
+            throw e
+        } finally { evalSince = 0L }
     }
 
     /**
@@ -182,7 +217,7 @@ class JsSource(val file: File) {
             lock.withLock {
                 val q = js ?: throw SourceError("音源「$name」已关闭")
                 cid = ++seq; waiting[cid] = d
-                q.evaluate<Any?>("__call($cid, ${q(fn)}, ${q(argJson)})", filename = "call.js")
+                runJs(q, "__call($cid, ${q(fn)}, ${q(argJson)})", "call.js")
             }
             kotlinx.coroutines.withTimeoutOrNull(callTimeout(fn)) { d.await() } ?: run {
                 lock.withLock { waiting.remove(cid) }
@@ -200,11 +235,14 @@ class JsSource(val file: File) {
         return when (out.firstOrNull()) { '{' -> JSONObject(out); '[' -> JSONArray(out); else -> JSONArray("[$out]").opt(0) }
     }
 
+    /** 同一个插件最多同时 8 个网络请求，多的排队 */
+    private val net = kotlinx.coroutines.sync.Semaphore(8)
     /** 网络请求在脚本外面跑，完成后把结果交回脚本 */
     private fun httpStart(rid: Long, req: String) {
         scope.launch {
-            val r = try { true to http(JSONObject(req)).toString() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false to (e.message ?: e.toString()) }
-            runCatching { lock.withLock { val q = js ?: return@withLock; results[rid] = r; q.evaluate<Any?>("__resolve($rid)", filename = "resolve.js") } }
+            val r = try { net.withPermit { true to PluginNet.http(this@JsSource, JSONObject(req)).toString() } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false to (e.message ?: e.toString()) }
+            runCatching { lock.withLock { val q = js ?: return@withLock; results[rid] = r; runJs(q, "__resolve($rid)", "resolve.js") } }
         }
     }
 
@@ -219,85 +257,26 @@ class JsSource(val file: File) {
             function("done") { args -> waiting.remove((args[0] as Number).toLong())?.complete((args[1] as Boolean) to (args.getOrNull(2) as? String)); null }
             function("md5") { args -> Hash.md5((args[0] as String).encodeToByteArray()) }
             function("md5b64") { args -> Hash.md5(Base64.decode(args[0] as String)) }
-            function("aes") { args -> aes(JSONObject(args[0] as String)) }
+            function("aes") { args -> PluginNet.aes(JSONObject(args[0] as String)) }
             function("b64enc") { args -> Base64.encode((args[0] as String).encodeToByteArray()) }
             function("b64dec") { args -> Base64.decode(args[0] as String).decodeToString() }
             function("get") { args -> store.getString(args[0] as String, null) }
-            function("set") { args -> store.edit().apply { val v = args.getOrNull(1); if (v == null) remove(args[0] as String) else putString(args[0] as String, v.toString()) }.apply(); null }
+            function("set") { args ->
+                val k = args[0] as String; val v = args.getOrNull(1)?.toString()
+                if (k.length > 200) throw SourceError("存储键太长（上限 200 字符）")
+                if (v != null && v.length > STORE_VALUE_MAX) throw SourceError("单个存储值太大（上限 ${STORE_VALUE_MAX shr 10}KB）")
+                store.edit().apply { if (v == null) remove(k) else putString(k, v) }.apply(); null
+            }
             function("lang") { _ -> I18n.active }
             function("log") { args -> Debug.log("js:$id", 0, 0, "log", Debug.redact(args.joinToString(" "))); null }
         }
     }
 
-    /** {url, method, headers{}, body(字符串), form{}, json(对象), redirect:false, binary:true} → {status, url, headers{小写名:[值]}, body | bodyBase64} */
-    @OptIn(ExperimentalEncodingApi::class)
-    private suspend fun http(o: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        if (!canNetwork) throw SourceError("插件「$name」未声明 network 权限，已拦截网络请求")
-        val url = o.getString("url")
-        if (!canLan && isPrivateHost(hostOf(url))) throw SourceError("插件「$name」未声明 lan 权限，已拦截访问本机 / 局域网地址")
-        val b = Request.Builder().url(url)
-        o.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> b.header(k, h.optString(k)) } }
-        if (o.optJSONObject("headers")?.has("User-Agent") != true && o.optJSONObject("headers")?.has("user-agent") != true) b.header("User-Agent", UA)
-        val method = o.optString("method", "").uppercase().ifEmpty { if (o.has("body") || o.has("form") || o.has("json")) "POST" else "GET" }
-        val body = when {
-            o.has("form") -> FormBody.Builder().apply { val f = o.getJSONObject("form"); f.keys().forEach { k -> add(k, f.optString(k)) } }.build()
-            o.has("json") -> o.get("json").toString().toRequestBody("application/json".toMediaType())
-            o.has("body") -> o.getString("body").toRequestBody((o.optJSONObject("headers")?.optString("Content-Type")?.ifEmpty { null } ?: "text/plain").toMediaType())
-            method == "POST" || method == "PUT" || method == "PATCH" -> "".toRequestBody((o.optJSONObject("headers")?.optString("Content-Type")?.ifEmpty { null } ?: "application/x-www-form-urlencoded").toMediaType())
-            else -> null
-        }
-        b.method(method, body)
-        val base = if (o.optBoolean("redirect", true)) SourceApi.http else noRedirect
-        // timeout：秒，长轮询（微信扫码状态）要等得久一点
-        val client = o.optInt("timeout", 0).takeIf { it > 0 }?.let { t -> base.newBuilder().readTimeout(t.toLong(), java.util.concurrent.TimeUnit.SECONDS).build() } ?: base
-        // 调用方取消（比如退出登录页）时把连接也断掉，不让长轮询挂着
-        val call = client.newCall(b.build())
-        try {
-            coroutineScope { val job = async { call.execute() }; try { job.await() } catch (e: kotlinx.coroutines.CancellationException) { call.cancel(); throw e } }.use { r ->
-                val hs = JSONObject()
-                r.headers.names().forEach { n -> hs.put(n.lowercase(), JSONArray(r.headers(n))) }
-                val res = JSONObject().put("status", r.code).put("url", r.request.url.toString()).put("headers", hs)
-                val bin = o.optBoolean("binary")
-                val bytes = r.body?.let { readCapped(it, if (bin) MAX_BINARY else MAX_TEXT) } ?: ByteArray(0)
-                if (bin) res.put("bodyBase64", Base64.encode(bytes)) else res.put("body", bytes.decodeToString())
-                res
-            }
-        } catch (e: java.io.IOException) { throw SourceError("网络错误：${e.message}") }
-    }
-
-    /** {data(文本) | dataBase64, key, iv?, mode: cbc|ecb, padding: true, decrypt: false} → base64 */
-    @OptIn(ExperimentalEncodingApi::class)
-    private fun aes(o: JSONObject): String {
-        val data = if (o.has("dataBase64")) Base64.decode(o.getString("dataBase64")) else o.getString("data").encodeToByteArray()
-        val ecb = o.optString("mode", "cbc").lowercase() == "ecb"
-        val c = Cipher.getInstance("AES/${if (ecb) "ECB" else "CBC"}/${if (o.optBoolean("padding", true)) "PKCS5Padding" else "NoPadding"}")
-        val key = SecretKeySpec(o.getString("key").encodeToByteArray(), "AES")
-        val mode = if (o.optBoolean("decrypt")) Cipher.DECRYPT_MODE else Cipher.ENCRYPT_MODE
-        if (ecb) c.init(mode, key) else c.init(mode, key, IvParameterSpec(o.optString("iv", "0000000000000000").encodeToByteArray()))
-        return Base64.encode(c.doFinal(data))
-    }
-
     companion object {
-        /** 取 URL 的主机名（去掉协议、账号、端口、IPv6 方括号），解析失败返回空串 */
-        fun hostOf(url: String): String {
-            val rest = url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
-            return if (rest.startsWith("[")) rest.substringAfter('[').substringBefore(']').lowercase() else rest.substringBefore(':').lowercase()
-        }
-        /**
-         * 本机 / 局域网 / 链路本地地址（只看字面：主机名与 IP 字面量）。
-         * 说明：不做 DNS 解析，指向内网的公网域名拦不住，这里只防插件直接写内网地址。
-         */
-        fun isPrivateHost(h: String): Boolean {
-            if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan")) return true
-            if (':' in h) return h == "::1" || h == "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h.startsWith("::ffff:")
-            val p = h.split('.').map { it.toIntOrNull() ?: return false }
-            if (p.size != 4 || p.any { it !in 0..255 }) return false
-            return p[0] == 10 || p[0] == 127 || p[0] == 0 || (p[0] == 169 && p[1] == 254) || (p[0] == 172 && p[1] in 16..31) ||
-                (p[0] == 192 && p[1] == 168) || (p[0] == 100 && p[1] in 64..127)
-        }
-        /** 插件网络响应上限：防止插件把整个大文件读进内存撑爆手机 */
-        const val MAX_TEXT = 8L shl 20
-        const val MAX_BINARY = 32L shl 20
+        /** 每个插件的 JS 内存上限、同步代码单次最长运行时间、单个存储值上限 */
+        const val MEMORY_LIMIT = 256L shl 20
+        @Volatile var SYNC_LIMIT = 8_000L
+        const val STORE_VALUE_MAX = 1 shl 20
         /** 插件方法调用超时：登录轮询 / 拉全部歌单这类长操作放宽 */
         fun callTimeout(fn: String): Long = timeoutOverride?.invoke(fn) ?: defaultTimeout(fn)
         /** 测试用：把超时调短 */
@@ -307,24 +286,6 @@ class JsSource(val file: File) {
             fn == "myPlaylists" || fn == "playlist" || fn == "cloud" || fn == "transformLyric" -> 120_000L
             else -> 60_000L
         }
-        /** 按上限读响应体；声明的长度或实际读到的超过上限就报错，不再继续读 */
-        fun readCapped(body: okhttp3.ResponseBody, max: Long): ByteArray {
-            val len = body.contentLength()
-            if (len > max) throw SourceError("响应过大（${len shr 20}MB，上限 ${max shr 20}MB）")
-            val chunks = ArrayList<ByteArray>(); var total = 0L
-            body.byteStream().use { ins ->
-                while (true) {
-                    val b = ByteArray(64 * 1024); val n = ins.read(b, 0, b.size); if (n < 0) break
-                    total += n; if (total > max) throw SourceError("响应过大（超过 ${max shr 20}MB 上限）")
-                    chunks += if (n == b.size) b else b.copyOf(n)
-                }
-            }
-            val out = ByteArray(total.toInt()); var at = 0
-            chunks.forEach { it.copyInto(out, at); at += it.size }
-            return out
-        }
-        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-        private val noRedirect: OkHttpClient by lazy { SourceApi.http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
         private fun q(s: String) = JSONObject.quote(s)
 
         /** 脚本运行前先注入的工具：nk.http / nk.md5 / nk.aes / nk.store / nk.log / nk.host，以及注册入口 */

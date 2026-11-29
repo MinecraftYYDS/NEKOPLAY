@@ -32,12 +32,12 @@ class PluginScriptsTest {
             // @api 1
             nk.registerFeature({ manifest() { return { type: 'feature', feature: 'demo' }; }, action() { return { open: 'demo' }; } });
         """.trimIndent()
-        val s1 = Plugins.import(srcScript)
+        val s1 = Plugins.importAll(srcScript)
         try {
             assertEquals("_test_src", s1.id)
             assertTrue(!s1.isFeature && s1.has("search") && s1.has("stream"))
         } finally { Plugins.delete(s1.id) }
-        val s2 = Plugins.import(featScript)
+        val s2 = Plugins.importAll(featScript)
         try {
             assertEquals("_test_feat", s2.id)
             assertTrue(s2.isFeature && Plugins.hasFeature("demo") && s2.caps.isNotEmpty())
@@ -50,7 +50,7 @@ class PluginScriptsTest {
             // @api 2
             nk.registerMotion({ profile() { return { name: 'test', page: { easing: 'outExpoTail', ms: 600 } }; } });
         """.trimIndent()
-        val s3 = Plugins.import(motionScript)
+        val s3 = Plugins.importAll(motionScript)
         try {
             assertEquals("_test_motion", s3.id)
             assertTrue(s3.isMotion && s3.has("profile"))
@@ -68,7 +68,7 @@ class PluginScriptsTest {
         val idx = JSONObject(File(dir, "index.json").readText()).getJSONArray("plugins")
         val byId = (0 until idx.length()).map { idx.getJSONObject(it) }.associateBy { it.getString("id") }
         for (f in scripts) {
-            val s = Plugins.import(f.readText())
+            val s = Plugins.importAll(f.readText())
             try {
                 assertEquals(f.nameWithoutExtension, s.id, "${f.name} 的 @id 要和文件名一致")
                 assertTrue(s.name.isNotBlank() && Regex("""^\d+\.\d+\.\d+$""").matches(s.version))

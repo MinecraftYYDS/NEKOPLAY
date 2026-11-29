@@ -89,7 +89,7 @@ class CoreStateTest {
               }
             });
         """.trimIndent()
-        val s = Plugins.import(script)
+        val s = Plugins.importAll(script)
         try {
             AnimStyle.applyPlugin(Plugins.activeMotionProfile())
             assertEquals(28, MotionEffects.listStaggerMs)
@@ -152,7 +152,7 @@ class CoreStateTest {
               }
             });
         """.trimIndent()
-        val s = Plugins.import(offlineFeat)
+        val s = Plugins.importAll(offlineFeat)
         try {
             assertFalse(s.canNetwork)
             val err = runCatching { s.call("action") }.exceptionOrNull()
@@ -238,7 +238,7 @@ class CoreStateTest {
               action() { return { message: nk.host.lang }; }
             });
         """.trimIndent()
-        val s = Plugins.import(langPlug)
+        val s = Plugins.importAll(langPlug)
         try {
             I18n.set(I18n.EN)
             val r1 = s.call("action") as org.json.JSONObject
@@ -328,7 +328,7 @@ class CoreStateTest {
               }
             });
         """.trimIndent()
-        val s = Plugins.import(script)
+        val s = Plugins.importAll(script)
         try {
             val prof = Plugins.activeMotionProfile()
             assertNotNull(prof)
@@ -409,7 +409,7 @@ class CoreStateTest {
               }
             });
         """.trimIndent()
-        val s = Plugins.import(script)
+        val s = Plugins.importAll(script)
         try {
             val prof = Plugins.activeMotionProfile()
             assertNotNull(prof)
@@ -520,8 +520,8 @@ class CoreStateTest {
               stream() { return null; }
             });
         """.trimIndent()
-        val s1 = Plugins.import(cookieSrc)
-        val s2 = Plugins.import(plainSrc)
+        val s1 = Plugins.importAll(cookieSrc)
+        val s2 = Plugins.importAll(plainSrc)
         try {
             assertTrue(s1.has("setCookie") && s1.has("loginWeb") && !s1.has("loginQr"))
             assertTrue(s1.canLogin)
@@ -573,15 +573,15 @@ class CoreStateTest {
             // @api 2
             nk.registerFeature({ action() { return { message: 'hi' }; } });
         """.trimIndent()
-        val a = Plugins.import(m1)
-        val b = Plugins.import(m2)
+        val a = Plugins.importAll(m1)
+        val b = Plugins.importAll(m2)
         try {
             assertTrue(Plugins.on(b.id))
             assertFalse(Plugins.on(a.id), "导入第二个 @type motion 插件时应自动关闭前一个动效插件")
             Plugins.set(a.id, true)
             assertTrue(Plugins.on(a.id))
             assertFalse(Plugins.on(b.id), "切换启用 @type motion 插件时应互斥关闭其它动效插件")
-            val err = runCatching { Plugins.import(future) }.exceptionOrNull()
+            val err = runCatching { Plugins.importAll(future) }.exceptionOrNull()
             assertTrue(err != null && err.message?.contains("99.0.0") == true, "应拦截高于当前宿主版本的 @minHost 插件，实际: $err")
         } finally {
             Plugins.delete(a.id)

@@ -35,7 +35,7 @@ class CoreFlowTest {
 
     @Test fun hungCallTimesOutAndEngineStaysUsable() = runBlocking {
         JsSource.timeoutOverride = { 300L }
-        val s = Plugins.import(script)
+        val s = Plugins.importAll(script)
         val t0 = System.currentTimeMillis()
         val e = assertFailsWith<SourceError> { s.call("hang") }
         assertTrue("超时" in (e.message ?: ""), e.message)
@@ -47,7 +47,7 @@ class CoreFlowTest {
     }
 
     @Test fun pluginSearchMapsItemsAndArrays() = runBlocking {
-        Plugins.import(script)
+        Plugins.importAll(script)
         @Suppress("UNCHECKED_CAST") val pls = Plugins.search("flowtest", "jazz", "playlist", 2) as List<Playlist>
         assertEquals(listOf("jazz2"), pls.map { it.name })
         @Suppress("UNCHECKED_CAST") val ts = Plugins.search("flowtest", "x", "track", 1) as List<Track>

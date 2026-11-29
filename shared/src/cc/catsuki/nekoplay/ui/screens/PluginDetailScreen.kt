@@ -15,19 +15,6 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/** 权限名 → 给人看的说明 */
-private val PERM_NAMES = linkedMapOf(
-    "network" to "联网：访问插件自己用到的网络服务",
-    "storage" to "本地存储：保存插件的设置和缓存",
-    "lan" to "局域网：访问本机或局域网里的地址（如自建服务器、本地模型）",
-    "player.read" to "读取播放状态：当前歌曲、播放进度和播放队列",
-    "player.control" to "播放控制：播放、暂停、切歌、跳转进度、替换播放列表",
-    "library.read" to "读取曲库：歌单列表、喜欢的歌和播放历史",
-    "sensor.tilt" to "重力感应：读取手机倾斜角度做视差效果",
-    "ui.sidebar" to "界面：临时收起侧栏",
-    "motion.profile" to "动效：替换界面的动画曲线与转场",
-)
-
 /** 插件详情：完整介绍、展示图、能力、权限、版本信息与操作；已安装和订阅里未安装的插件都能看 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun PluginDetailScreen(id: String) {
@@ -61,13 +48,7 @@ private val PERM_NAMES = linkedMapOf(
     fun install() {
         val i = item ?: return
         if (busy) return
-        confirmPluginNotice(nav) {
-            busy = true
-            scope.launch {
-                runCatching { PluginSubs.install(i) }.onSuccess { nav.toast = "已安装「${it.name}」${it.version}"; Store.refreshAll() }.onFailure { nav.toast = "安装失败：${it.message}" }
-                busy = false
-            }
-        }
+        confirmPluginNotice(nav) { installFromSub(nav, i) { busy = it } }
     }
 
     LazyColumn(Modifier.widthIn(max = 860.dp).fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 32.dp)) {
@@ -160,9 +141,34 @@ private val PERM_NAMES = linkedMapOf(
         item {
             Column(Modifier.padding(top = 26.dp)) {
                 TagRow("PERMISSIONS", 12.dp); Spacer(Modifier.height(10.dp))
-                if (perms.isEmpty()) T(tr(if (isSource) "未声明（旧版音源插件默认允许联网）" else "不需要额外权限"), 13, p.s)
-                perms.forEach { pm -> T("· " + tr(PERM_NAMES[pm] ?: pm), 13, lines = 2, lh = 1.5f, modifier = Modifier.padding(vertical = 2.dp)) }
-                if (inst != null && !inst.canNetwork) T(tr("这个插件不能联网，只在本地运行"), 12, p.s, modifier = Modifier.padding(top = 4.dp))
+                // 已安装：每项权限可以单独收回 / 重新授予，立即生效；未安装：只列出要什么
+                var permRev by remember { mutableIntStateOf(0) }
+                val shown = inst?.declared ?: perms
+                if (shown.isEmpty()) T(tr("不需要额外权限"), 13, p.s)
+                shown.sortedBy { PluginPerms.risk(it).ordinal }.forEach { pm ->
+                    permRev
+                    val perm = PluginPerms.of(pm)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T(perm?.label?.let { tr(it) } ?: pm, 14, w = 700)
+                                if (perm?.risk == PluginPerms.Risk.HIGH) { Spacer(Modifier.width(6.dp)); T(tr("高风险"), 11, p.bad, 700) }
+                            }
+                            val hosts = inst?.hosts.orEmpty()
+                            val extra = if (pm == "network") (if (hosts.isEmpty()) tr("（任意网站）") else "（${tr("仅")} ${hosts.joinToString("、")}）") else ""
+                            T((perm?.desc?.let { tr(it) } ?: tr("本体不认识的权限，不会生效")) + extra, 12, p.s, lines = 3, lh = 1.4f)
+                        }
+                        when {
+                            inst == null || perm == null -> {}
+                            perm.risk == PluginPerms.Risk.LOW -> T(tr("自动授予"), 11, p.s)
+                            else -> NSwitch(pm in inst.granted) { v ->
+                                PluginPerms.set(id, pm, v); permRev++; Plugins.bump()
+                                if (inst.isSource && pm == "network") { PluginStore.refresh(); Store.refreshAll() }
+                                nav.toast = if (v) "已授予「${perm.label}」" else "已收回「${perm.label}」，插件用到时会被拦截"
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
@@ -173,6 +179,8 @@ private val PERM_NAMES = linkedMapOf(
                     tr("已安装版本") to (inst?.version?.let { "v$it" } ?: tr("未安装")),
                     item?.let { tr("订阅里的最新版本") to "v${it.version}" },
                     minHost.takeIf { it.isNotEmpty() }?.let { tr("需要 NEKOPLAY") to "$it+" },
+                    (inst?.apiVersion ?: item?.api)?.let { tr("插件接口") to "v$it" + if (it < PluginBridge.API) "（${tr("旧版")}）" else "" },
+                    inst?.let { tr("安装来源") to originLabel(Plugins.originOf(id)) },
                     item?.let { tr("来自订阅") to it.from },
                 ).forEach { (k, v) ->
                     Row(Modifier.fillMaxWidth().bottomLine().padding(vertical = 10.dp)) {

@@ -53,7 +53,7 @@ class MediaHeadersTest {
         TestEnv.init()
         for (name in listOf("netease", "bilibili", "kugou", "qqmusic")) {
             val f = File(dir, "$name.js").takeIf { it.isFile } ?: continue
-            val s = Plugins.import(f.readText())
+            val s = Plugins.importAll(f.readText())
             try {
                 assertTrue(s.start(), "$name 启动失败：${s.error}")
                 assertTrue(s.media.isNotEmpty(), "$name 应声明 media 规则")

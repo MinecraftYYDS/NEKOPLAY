@@ -31,18 +31,57 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 // @desc 一句话说明
 // @api 3                                    // 插件接口版本，新插件写 3
 // @background true                          // 可选：常驻插件，App 启动时就运行（定时任务、后台记录）
+// @hosts api.example.com, cdn.example.com   // 可选：只访问这些域名（及子域名），安装确认框会显示
 // @search track,album,artist,playlist,user,lyric   // 仅 source 插件：支持的搜索类型
 ```
 
-### 权限声明与守门（`@permissions`）
-- 常用权限：`network`、`lan`、`storage`、`player.read`、`player.control`、`library.read`、`sensor.tilt`、`ui.sidebar`、`motion.profile`。
-- **联网（`network`）**：`@api 2` 插件（含音源插件）必须声明 `network` 才能使用 `nk.http`，未声明时请求会被宿主拦截。`@api 1` 旧脚本保持兼容：音源插件或未写 `@permissions` 的脚本默认允许联网。
-- **本机 / 局域网（`lan`）**：`@api 2` 插件访问 `localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`*.local` 等地址时需额外声明 `lan`（如连接自建音乐服务器的插件）。宿主只检查 URL 里直接写的地址，不做 DNS 解析。
-- **调用与响应上限**：单次插件方法调用超时为 60 秒（`myPlaylists` / `playlist` / `cloud` 为 120 秒，`login*` 为 180 秒）；`nk.http` 文本响应上限 8MB、`binary: true` 二进制响应上限 32MB。
+### 安全模型（v3 冻结）
 
----
+插件是别人写的代码，本体的原则是：**能力给得足，但每一项都要用户知情、可以收回**。
 
-## 接口版本与兼容规则
+**1. 权限 = 声明 ∩ 授予。** 插件在 `@permissions` 里声明要什么，用户授予了什么另外记在本机，两者都有才生效。用户可以在插件详情页逐项收回或重新授予，立即生效；被收回的能力调用时报错（`没有 xxx 权限`），插件可以用 `nk.perms.has('xxx')` 先判断再降级。
+
+| 权限 | 风险 | 给什么 |
+|---|---|---|
+| `storage` | 低 | `nk.store`：插件自己的设置和缓存，与其它插件隔离 |
+| `motion.profile` / `sensor.tilt` / `ui.sidebar` | 低 | 动效、重力感应、临时收起侧栏 |
+| `network` | 中 | `nk.http` 访问公网；可用 `@hosts` 限定域名 |
+| `player.read` | 中 | 播放状态、队列，以及 `onTrackChange` / `onPlayState` 事件 |
+| `player.control` | 中 | 播放控制（包含 `player.read`） |
+| `library.read` | 中 | 歌单、喜欢、最近播放，以及 `onLikeChange` 事件 |
+| `lyric` | 中 | `transformLyric`：拿到歌词并修改 |
+| `lan` | 高 | 访问本机 / 局域网地址（`localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`100.64–127.*`、`*.local`、`*.lan` 等） |
+
+**2. 安装和更新时确认。** 低风险权限装上就给；中 / 高风险权限在安装前弹窗列出，用户可以逐项取消。更新时只对**新增**的中高风险权限再问一次，用户收回过的权限更新后不会自己回来；「全部更新」只自动更新不需要新权限的插件。插件既能读听歌数据又能联网时，确认框会单独提醒。不是从订阅安装的插件（网址、文件）额外提示来源无法核对。
+
+**3. 网络守门（每一跳都查）。** 只允许 `http` / `https`；没有 `network` 拦截；本机 / 局域网地址需要 `lan`；声明了 `@hosts a.com, b.org` 时只能访问这些域名及其子域名（本机 / 局域网地址仍由 `lan` 决定）。重定向由本体逐跳跟随（最多 8 次），每个新地址都重新检查，跨域名重定向不带 `Authorization` / `Cookie`。本体只看地址字面，不做 DNS 解析。
+
+**4. 事件也要权限。** 没有对应权限的插件收不到 `onTrackChange` / `onPlayState`（`player.read`）、`onLikeChange`（`library.read`），也不会进入歌词处理管道（`lyric`）。
+
+**5. 界面不能被后台插件劫持。** `nk.ui.open` 和 `nk.ui.copy` 只在用户正在看这个插件的页面时生效；`nk.ui.openUrl` 一定先弹窗问用户；`nk.ui.toast` 同一插件 1.5 秒最多一条。插件的页面只能用本体提供的原生控件，不能执行网页代码。
+
+**6. 沙箱与资源上限。**
+
+| 项目 | 上限 |
+|---|---|
+| 单次方法调用 | 60 秒（`myPlaylists` / `playlist` / `cloud` / `transformLyric` 120 秒，`login*` 180 秒） |
+| 同步代码连续运行 | 8 秒，超过视为死循环，打断并停止插件 |
+| JS 内存 | 每个插件 256MB |
+| 同时进行的网络请求 | 每个插件 8 个，多的排队 |
+| `nk.http` 响应 | 文本 8MB，`binary: true` 32MB |
+| `nk.store` | 键 ≤ 200 字符，单个值 ≤ 1MB |
+| 定时器 | 每个插件 32 个；一次性 ≥ 50ms，重复 ≥ 1 秒 |
+
+插件之间互相隔离：各自独立的 JS 环境、独立的存储，没有插件间调用。插件不能读写文件、不能读剪贴板、不能执行原生代码。
+
+**7. 订阅校验。** 订阅清单里的 `sha256` 是脚本的 SHA-256；本体下载后核对，对不上拒绝安装（防止镜像被篡改或未同步）。官方订阅由 `gen-index.py` 自动生成。
+
+**旧版兼容**：`@api 1` 脚本中，音源插件或没写 `@permissions` 的脚本视为声明了 `network` 和 `lan`；`@api 2` 起必须显式声明。老版本装的插件第一次运行时按「声明的都已授予」迁移。
+
+## 接口版本与兼容规则（v3 冻结）
+
+**Plugin API v3 已冻结**：下面列出的元数据、注册对象字段、`nk.*` 接口、页面控件、权限名和返回值格式，含义不再改变、不会删除。之后只会**新增**能力（在 `nk.host.features` 里多一个名字），旧插件不用改。真有不兼容的改动时会出 `@api 4`，`@api 3` 插件继续按本文档运行。
+
 
 | 规则 | 说明 |
 |---|---|
@@ -61,7 +100,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 挂载点 | `entries.nav`、`entries.home`、`actions.track` |
 | 事件 | `events.track`、`events.play`、`events.like` |
 | 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
-| 其它 | `timer`、`lyric.transform` |
+| 其它 | `timer`、`lyric.transform`、`crypto.sha`、`crypto.hmac`、`ui.copy`、`net.hosts`、`perms.query` |
 
 ### 什么时候需要改本体
 - **用插件做**：新页面、设置页、工具、统计、和第三方服务对接、歌词处理、播放列表生成、菜单里的新动作、定时任务。
@@ -105,13 +144,16 @@ nk.registerFeature({
 | `nk.ui.refresh()` | 无 | 让自己的页面重新 `render` |
 | `nk.ui.open(target)` | 无 | 打开页面；只在用户正在看这个插件页面时生效，后台插件不能把用户带走 |
 | `nk.ui.openUrl(url)` | 无 | 打开外部网址，本体会先弹窗问用户 |
+| `nk.ui.copy(text)` | 无 | 复制到剪贴板；只在用户正在看这个插件页面时生效 |
+| `nk.crypto.sha1(data, enc?)` / `sha256(data, enc?)` / `hmac(alg, key, data, enc?)` | 无 | 摘要 / 签名，输出小写十六进制；`enc: 'base64'` 表示输入是 base64；`alg` 为 `sha1` / `sha256` |
+| `nk.perms.has(name)` | 无 | 自己的某项权限是否生效（用户可能收回了） |
 | `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` / `nk.sleep(ms)` | 无 | 定时器：一次性至少 50ms、重复至少 1 秒，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 |
 
 **曲目对象**：`{ id, title, artist, album, duration, cover, source }`。`id` 是本体里的 id，交回给本体时原样用；音源插件交给 `nk.player` 的曲目可以直接用自己的原始 id，本体会自动补上来源。
 
 **打开目标**（`open` 返回值或 `nk.ui.open`）：`plugin:<id>`、`plugin:<id>/<route>`、`plugins`（插件中心）、`settings`、`coverflow`、`player`（播放页）、`search`。
 
-**事件**（在注册对象里导出同名函数即可）：`onTrackChange(track)`、`onPlayState({ playing, id })`、`onLikeChange({ ...track, liked })`。
+**事件**（在注册对象里导出同名函数即可）：`onTrackChange(track)`、`onPlayState({ playing, id })`（需要 `player.read`）、`onLikeChange({ ...track, liked })`（需要 `library.read`）。
 
 ---
 
@@ -257,7 +299,7 @@ nk.host; // { version, platform, lang } — lang 为当前界面语言（zh-CN /
 {
   "name": "订阅名",
   "plugins": [
-    { "id": "demo", "name": "示例插件", "type": "feature", "version": "1.0.0", "api": 3, "author": "…", "desc": "…", "url": "demo.js" }
+    { "id": "demo", "name": "示例插件", "type": "feature", "version": "1.0.0", "api": 3, "sha256": "…", "author": "…", "desc": "…", "url": "demo.js" }
   ]
 }
 ```

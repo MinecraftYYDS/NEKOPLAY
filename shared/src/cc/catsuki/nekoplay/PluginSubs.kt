@@ -26,6 +26,8 @@ object PluginSubs {
         val details: String = "", val screenshots: List<String> = emptyList(), val minHost: String = "", val permissions: String = "",
         /** 插件接口版本（@api），高于本体支持的版本时不能装 */
         val api: Int = 1,
+        /** 脚本的 SHA-256（十六进制）；有就校验，下载到的内容对不上拒绝安装 */
+        val sha256: String = "",
     ) {
         val isFeature: Boolean get() = !type.equals("source", ignoreCase = true)
     }
@@ -97,7 +99,7 @@ object PluginSubs {
                                     val sa = p.optJSONArray("screenshots")
                                     val shots = (0 until (sa?.length() ?: 0)).mapNotNull { sa?.optString(it)?.takeIf { x -> x.isNotBlank() } }.map { resolve(imgBase, it) }
                                     Item(id, p.optString("name").ifEmpty { id }, p.optString("version", "0"), p.optString("author"), p.optString("desc"), resolve(u, url), name, p.optString("type", "source"),
-                                        p.optString("details"), shots, p.optString("minHost"), p.optString("permissions"), p.optInt("api", 1))
+                                        p.optString("details"), shots, p.optString("minHost"), p.optString("permissions"), p.optInt("api", 1), p.optString("sha256").lowercase())
                                 }
                             }
                             Sub(u, name, items, null)
@@ -127,14 +129,20 @@ object PluginSubs {
     /** 订阅里比已装版本新的插件 */
     val updates: List<Item> get() = subs.values.flatMap { it.items }.filter { i -> Plugins.get(i.id)?.let { newer(i.version, it.version) } == true }.distinctBy { it.id }
 
-    /** 安装或更新；更新时保持原来的开关状态 */
-    suspend fun install(i: Item): JsSource {
+    /** 下载订阅里的脚本并校验（id 一致、SHA-256 一致）；装之前先拿去给用户看权限 */
+    suspend fun download(i: Item): String {
         val text = fetch(i.url)
         val id = Regex("""^\s*//\s*@id\s+([A-Za-z0-9_\-]+)\s*$""", RegexOption.MULTILINE).find(text.take(4000))?.groupValues?.get(1)
         if (id != i.id) throw SourceError("下载到的脚本 id 是「${id ?: "无"}」，和订阅里写的「${i.id}」不一致")
+        if (i.sha256.isNotEmpty() && Sha.hex(Sha.sha256(text.encodeToByteArray())) != i.sha256) throw SourceError("脚本校验失败：下载到的内容和订阅清单不一致（可能被篡改或镜像未同步），已拒绝安装")
+        return text
+    }
+    /** 安装或更新（text 来自 download，approved 是用户同意的权限）；更新时保持原来的开关状态 */
+    suspend fun install(i: Item, text: String, approved: Set<String>, shown: Set<String> = approved): JsSource {
+        val id = i.id
         val wasOff = Plugins.get(id) != null && !Plugins.on(id)
         prefs.edit().putString("src_$id", i.url).apply()
-        val s = Plugins.import(text)
+        val s = Plugins.import(text, approved, "sub:${i.url}", shown)
         if (wasOff) Plugins.set(id, false)
         return s
     }

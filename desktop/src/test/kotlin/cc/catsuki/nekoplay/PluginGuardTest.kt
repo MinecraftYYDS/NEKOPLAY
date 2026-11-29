@@ -22,10 +22,10 @@ class PluginGuardTest {
 
     @Test fun readCappedAllowsSmallAndRejectsLarge() {
         val small = ByteArray(200_000) { (it % 251).toByte() }
-        val got = JsSource.readCapped(small.toResponseBody("application/octet-stream".toMediaType()), 1L shl 20)
+        val got = PluginNet.readCapped(small.toResponseBody("application/octet-stream".toMediaType()), 1L shl 20)
         assertTrue(small.contentEquals(got))
         val big = ByteArray((1 shl 20) + 1)
-        assertFailsWith<SourceError> { JsSource.readCapped(big.toResponseBody(), 1L shl 20) }
+        assertFailsWith<SourceError> { PluginNet.readCapped(big.toResponseBody(), 1L shl 20) }
     }
 
     @Test fun redactMasksSecrets() {
@@ -41,10 +41,10 @@ class PluginGuardTest {
     @Test fun privateHostDetection() {
         listOf("http://localhost:8080/x", "http://127.0.0.1/", "https://10.1.2.3/a", "http://192.168.1.5:4533", "http://172.20.0.1/",
             "http://169.254.169.254/latest", "http://[::1]:80/", "http://nas.local/", "http://user:pw@192.168.0.2/").forEach {
-            assertTrue(JsSource.isPrivateHost(JsSource.hostOf(it)), it)
+            assertTrue(PluginNet.isPrivateHost(PluginNet.hostOf(it)), it)
         }
         listOf("https://api.example.com/x", "https://8.8.8.8/", "https://172.32.0.1/", "https://192.169.0.1/", "https://music.test:443/a?b=1").forEach {
-            assertFalse(JsSource.isPrivateHost(JsSource.hostOf(it)), it)
+            assertFalse(PluginNet.isPrivateHost(PluginNet.hostOf(it)), it)
         }
     }
 
@@ -65,18 +65,18 @@ class PluginGuardTest {
         val ids = mutableListOf<String>()
         try {
             // v2 音源没声明 network：拦截
-            val noNet = Plugins.import(plugin("_g_nonet", 2, "source", "storage")).also { ids += it.id }
+            val noNet = Plugins.importAll(plugin("_g_nonet", 2, "source", "storage")).also { ids += it.id }
             assertFalse(noNet.canNetwork)
             assertTrue(runCatching { noNet.call("get", url) }.exceptionOrNull()?.message?.contains("network") == true)
             // v2 声明了 network 但没声明 lan：内网地址拦截
-            val net = Plugins.import(plugin("_g_net", 2, "source", "network, storage")).also { ids += it.id }
+            val net = Plugins.importAll(plugin("_g_net", 2, "source", "network, storage")).also { ids += it.id }
             assertTrue(net.canNetwork); assertFalse(net.canLan)
             assertTrue(runCatching { net.call("get", url) }.exceptionOrNull()?.message?.contains("lan") == true)
             // v2 声明了 network + lan：放行
-            val lan = Plugins.import(plugin("_g_lan", 2, "source", "network, lan")).also { ids += it.id }
+            val lan = Plugins.importAll(plugin("_g_lan", 2, "source", "network, lan")).also { ids += it.id }
             assertEquals(200, (lan.call("get", url) as Number).toInt())
             // v1 旧脚本：保持兼容
-            val v1 = Plugins.import(plugin("_g_v1", 1, "source", null)).also { ids += it.id }
+            val v1 = Plugins.importAll(plugin("_g_v1", 1, "source", null)).also { ids += it.id }
             assertTrue(v1.canNetwork && v1.canLan)
             assertEquals(200, (v1.call("get", url) as Number).toInt())
         } finally {

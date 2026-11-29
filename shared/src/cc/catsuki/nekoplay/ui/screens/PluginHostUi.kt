@@ -50,6 +50,7 @@ fun pluginActionItems(nav: Nav, t: Track, where: String = "track"): List<SheetIt
 /** 收集插件发来的界面请求（放在 Root 里，整个 App 只有一个） */
 @Composable fun PluginUiBus(nav: Nav) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    @Suppress("DEPRECATION") val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(Unit) {
         PluginBridge.ui.collect { r ->
             val name = Plugins.get(r.pid)?.name ?: r.pid
@@ -58,6 +59,10 @@ fun pluginActionItems(nav: Nav, t: Track, where: String = "track"): List<SheetIt
                 // 后台插件不能随便把用户带走：只有用户正在看这个插件的页面时才跳转
                 "open" -> if ((nav.stack.lastOrNull() as? Page.PluginPage)?.id == r.pid && !nav.player) openPluginTarget(nav, r.value)
                 "refresh" -> pluginRefresh[r.pid] = (pluginRefresh[r.pid] ?: 0) + 1
+                // 写剪贴板同样只在用户看着这个插件页面时允许（防止后台偷偷替换剪贴板内容）
+                "copy" -> if ((nav.stack.lastOrNull() as? Page.PluginPage)?.id == r.pid && !nav.player) {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString(r.value)); nav.toast = "已复制"
+                }
                 // 打开外部网址一定先问用户，插件不能自己跳走
                 "url" -> if (r.value.startsWith("https://") || r.value.startsWith("http://")) nav.sheet = SheetSpec("插件「$name」想打开网址", r.value.take(300), listOf(
                     SheetItem("在浏览器打开") { runCatching { uri.openUri(r.value) }.onFailure { nav.toast = "打不开浏览器" } },
