@@ -64,6 +64,7 @@ import kotlinx.coroutines.launch
     val tops = remember(l) { FloatArray(l.size) { -1f } }
     var measuredCount by remember(l) { mutableIntStateOf(0) }
     var readyMeasured by remember(l) { mutableStateOf(false) }
+    var layoutRev by remember(l) { mutableIntStateOf(0) }
     val offs = remember(l) { List(l.size) { Animatable(0f) } }
     var settled by remember(l) { mutableStateOf(false) }
     var lastCur by remember(l) { mutableIntStateOf(-1) }
@@ -73,9 +74,13 @@ import kotlinx.coroutines.launch
     var vh by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current.density
     val centered = LyricPref.align == 1
+    val scope = rememberCoroutineScope()
+    val manual = remember(l) { Animatable(0f) }
+    var browsing by remember(l) { mutableStateOf(false) }
+    var backJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(cur, readyMeasured, vh, LyricPref.anchor, LyricPref.staggerMs, LyricPref.gap) {
-        if (!readyMeasured) return@LaunchedEffect
+    LaunchedEffect(cur, readyMeasured, layoutRev, vh, LyricPref.anchor, LyricPref.align, LyricPref.staggerMs, LyricPref.gap, LyricPref.size, showTr) {
+        if (!readyMeasured || vh <= 0f) return@LaunchedEffect
         val top = tops.getOrElse(cur) { 0f }
         val lineH = (tops.getOrNull(cur + 1)?.let { it - top - gap } ?: (LyricPref.size * 1.6f * density)).coerceAtLeast(10f)
         val target = when (LyricPref.anchor) {
@@ -84,24 +89,33 @@ import kotlinx.coroutines.launch
             3 -> vh * .5f - lineH / 2 - top
             else -> -(if (cur > 0) tops[cur - 1] else 0f)
         }
-        val first = (cur - 2).coerceAtLeast(0)
-        val jump = !settled || cur == lastCur
+        val prevCur = lastCur
+        val isFirst = !settled
         settled = true; lastCur = cur
-        if (jump) { l.indices.forEach { offs[it].snapTo(target) }; readyState.value = true; return@LaunchedEffect }
+        if (isFirst) { l.indices.forEach { offs[it].snapTo(target) }; readyState.value = true; return@LaunchedEffect }
+        val delta = cur - prevCur
+        val useWave = delta in 1..3
+        val first = (cur - 2).coerceAtLeast(0)
         val stag = LyricPref.staggerMs.coerceAtLeast(10).toLong()
+        val mNow = manual.value
+        val pad = vh * 0.5f
+        val spec = spring<Float>(if (useWave) 0.82f else 0.88f, Anim.stiff(if (useWave) 125f else 150f))
         for (i in l.indices) {
-            if (i < first || i > cur + 10) { if (offs[i].value != target) offs[i].snapTo(target) }
+            val y = tops[i]
+            val curScreenY = y + offs[i].value + mNow
+            val dstScreenY = y + target
+            val visible = (curScreenY in -pad..(vh + pad)) || (dstScreenY in -pad..(vh + pad)) || (i in first..(cur + 10))
+            if (!visible) { if (offs[i].value != target) offs[i].snapTo(target) }
             else launch {
-                delay(((i - first) * stag / Anim.f).toLong())
-                offs[i].animateTo(target, spring(0.82f, Anim.stiff(125f)))
+                if (useWave) {
+                    val idx = (i - first).coerceIn(0, 12)
+                    if (idx > 0) delay((idx * stag / Anim.f).toLong())
+                }
+                offs[i].animateTo(target, spec)
             }
         }
     }
 
-    val scope = rememberCoroutineScope()
-    val manual = remember(l) { Animatable(0f) }
-    var browsing by remember(l) { mutableStateOf(false) }
-    var backJob by remember { mutableStateOf<Job?>(null) }
     fun bounds() {
         val s0 = offs.getOrNull(cur)?.targetValue ?: 0f
         val maxTop = tops.maxOrNull() ?: 0f
@@ -121,9 +135,13 @@ import kotlinx.coroutines.launch
     }
     val onSeekLine = remember(l, offset) {
         { tMs: Long ->
-            Engine.seek((tMs - offset).coerceAtLeast(0))
             backJob?.cancel(); browsing = false
-            scope.launch { manual.animateTo(0f, spring(0.88f, Anim.stiff(Spring.StiffnessMediumLow))) }
+            scope.launch {
+                // 把手动拖动的偏移并进各行，再从当前位置平滑滚到新句
+                val m = manual.value
+                if (m != 0f) { l.indices.forEach { offs[it].snapTo(offs[it].value + m) }; manual.snapTo(0f); layoutRev++ }
+                Engine.seek((tMs - offset).coerceAtLeast(0))
+            }
             Unit
         }
     }
@@ -154,6 +172,7 @@ import kotlinx.coroutines.launch
         .draggable(drag, Orientation.Vertical,
             onDragStarted = { backJob?.cancel(); browsing = true; bounds(); manual.stop() },
             onDragStopped = { v -> scope.launch { manual.animateDecay(v, exponentialDecay(.6f)) }; scheduleBack() })) {
+        key(l) {
         Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 24.dp, end = 28.dp, top = 16.dp)) {
             l.forEachIndexed { i, line ->
                 val distBand = kotlin.math.abs(i - cur).coerceAtMost(5)
@@ -170,11 +189,13 @@ import kotlinx.coroutines.launch
                     manual = manual,
                     readyState = readyState,
                     onPlacedY = { y ->
-                        val first = tops[i] < 0f
+                        val prev = tops[i]
                         tops[i] = y
-                        if (first) {
+                        if (prev < 0f) {
                             measuredCount++
                             if (measuredCount >= l.size) readyMeasured = true
+                        } else if (readyMeasured && kotlin.math.abs(prev - y) > 0.5f && i in (cur - 1)..(cur + 1)) {
+                            layoutRev++
                         }
                     },
                     onCopy = copy,
@@ -182,6 +203,7 @@ import kotlinx.coroutines.launch
                 )
             }
             Spacer(Modifier.height(420.dp))
+        }
         }
     }
 }
@@ -257,7 +279,7 @@ import kotlinx.coroutines.launch
                             fontSize = LyricPref.size.sp,
                             fontWeight = FontWeight(800),
                             fontFamily = Typo.family,
-                            lineHeight = (LyricPref.size * 1.28f).sp,
+                            lineHeight = (LyricPref.size * 1.32f).sp,
                             color = p.k,
                             shadow = if (active) Shadow(p.k.copy(alpha = .28f), Offset.Zero, 14f) else null,
                         )
@@ -298,7 +320,7 @@ import kotlinx.coroutines.launch
     val liftPx = with(LocalDensity.current) { (LyricPref.size * 0.065f).dp.toPx() }
     val dim = remember(p.k) { p.k.copy(alpha = 0.30f) }
     val baseSt = remember(LyricPref.size, Typo.family) {
-        TextStyle(fontSize = LyricPref.size.sp, fontWeight = FontWeight(800), fontFamily = Typo.family, lineHeight = (LyricPref.size * 1.38f).sp)
+        TextStyle(fontSize = LyricPref.size.sp, fontWeight = FontWeight(800), fontFamily = Typo.family, lineHeight = (LyricPref.size * 1.32f).sp)
     }
     val dimSt = remember(baseSt, dim) { baseSt.copy(color = dim) }
     val litSt = remember(baseSt, p.k) { baseSt.copy(color = p.k, shadow = Shadow(p.k.copy(alpha = 0.24f), Offset.Zero, 10f)) }

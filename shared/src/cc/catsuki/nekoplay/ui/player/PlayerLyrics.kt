@@ -101,6 +101,7 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
     val tops = remember(l) { FloatArray(l.size) { -1f } }
     var measuredCount by remember(l) { mutableIntStateOf(0) }
     var readyMeasured by remember(l) { mutableStateOf(false) }
+    var layoutRev by remember(l) { mutableIntStateOf(0) }
     val offs = remember(l) { List(l.size) { Animatable(0f) } }
     var settled by remember(l) { mutableStateOf(false) }
     var lastCur by remember(l) { mutableIntStateOf(-1) }
@@ -110,9 +111,14 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
     var vh by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current.density
     val centered = LyricPref.align == 1
+    // 手动拖动浏览：拖动时暂停自动滚动、所有行变清晰；松手带惯性，停 idleBackMs 后回到当前句
+    val scope = rememberCoroutineScope()
+    val manual = remember(l) { Animatable(0f) }
+    var browsing by remember(l) { mutableStateOf(false) }
+    var backJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // 当前句的停靠位置按设置来：顶部 / 第二行（保留上一句）/ 偏上 / 居中
-    LaunchedEffect(cur, readyMeasured, vh, LyricPref.anchor, LyricPref.style, LyricPref.scrollMs, LyricPref.staggerMs, LyricPref.gap) {
-        if (!readyMeasured) return@LaunchedEffect
+    LaunchedEffect(cur, readyMeasured, layoutRev, vh, LyricPref.anchor, LyricPref.align, LyricPref.style, LyricPref.scrollMs, LyricPref.staggerMs, LyricPref.gap, LyricPref.size, showTr) {
+        if (!readyMeasured || vh <= 0f) return@LaunchedEffect
         val top = tops.getOrElse(cur) { 0f }
         val lineH = (tops.getOrNull(cur + 1)?.let { it - top - gap } ?: (LyricPref.size * 1.6f * density)).coerceAtLeast(10f)
         val target = when (LyricPref.anchor) {
@@ -121,34 +127,39 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
             3 -> vh * .5f - lineH / 2 - top
             else -> -(if (cur > 0) tops[cur - 1] else 0f)
         }
-        val first = (cur - 2).coerceAtLeast(0)
-        // 刚打开歌词页或仅排版变化：直接到位，不抽动
-        val jump = !settled || cur == lastCur
+        val prevCur = lastCur
+        val isFirst = !settled
         settled = true; lastCur = cur
-        if (jump) { l.indices.forEach { offs[it].snapTo(target) }; readyState.value = true; return@LaunchedEffect }
+        // 刚打开歌词页直接到位，不抽动；之后切换停靠位置 / 跳转均平滑过渡
+        if (isFirst) { l.indices.forEach { offs[it].snapTo(target) }; readyState.value = true; return@LaunchedEffect }
         val stag = LyricPref.staggerMs
         val dur = (LyricPref.scrollMs / Anim.f).toInt().coerceIn(120, 1500)
-        if (stag <= 0) {
-            // Hydrogen 顺滑 / 居中经典：离屏行直接对齐，仅对视口邻近行启动动画，避免每句派生上百协程
-            for (i in l.indices) {
-                if (i < first - 2 || i > cur + 12) { if (offs[i].value != target) offs[i].snapTo(target) }
-                else launch { offs[i].animateTo(target, tween(dur, easing = HydrogenEase)) }
-            }
-        } else {
-            for (i in l.indices) {
-                if (i < first || i > cur + 10) { if (offs[i].value != target) offs[i].snapTo(target) }
-                else launch {
-                    kotlinx.coroutines.delay(((i - first) * stag.toLong() / Anim.f).toLong())
-                    offs[i].animateTo(target, spring(.86f, Anim.stiff(140f)))
+        val first = (cur - 2).coerceAtLeast(0)
+        val delta = cur - prevCur
+        val useWave = stag > 0 && delta in 1..3
+        val mNow = manual.value
+        val pad = vh * 0.5f
+        for (i in l.indices) {
+            val y = tops[i]
+            val curScreenY = y + offs[i].value + mNow
+            val dstScreenY = y + target
+            val visible = (curScreenY in -pad..(vh + pad)) || (dstScreenY in -pad..(vh + pad)) ||
+                (i in first..(cur + 12))
+            if (!visible) {
+                if (offs[i].value != target) offs[i].snapTo(target)
+            } else if (stag <= 0) {
+                launch { offs[i].animateTo(target, tween(dur, easing = HydrogenEase)) }
+            } else {
+                launch {
+                    if (useWave) {
+                        val idx = (i - first).coerceIn(0, 12)
+                        if (idx > 0) kotlinx.coroutines.delay((idx * stag.toLong() / Anim.f).toLong())
+                    }
+                    offs[i].animateTo(target, spring(if (useWave) .86f else .9f, Anim.stiff(if (useWave) 140f else 160f)))
                 }
             }
         }
     }
-    // 手动拖动浏览：拖动时暂停自动滚动、所有行变清晰；松手带惯性，停 idleBackMs 后回到当前句
-    val scope = rememberCoroutineScope()
-    val manual = remember(l) { Animatable(0f) }
-    var browsing by remember(l) { mutableStateOf(false) }
-    var backJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun bounds() {
         val s0 = offs.getOrNull(cur)?.targetValue ?: 0f
         val maxTop = tops.maxOrNull() ?: 0f
@@ -165,9 +176,16 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { dy -> scope.launch { manual.snapTo(manual.value + dy) } }
     val onSeekLine = remember(l, offset) {
         { tMs: Long ->
-            Engine.seek((tMs - offset).coerceAtLeast(0))
             backJob?.cancel(); browsing = false
-            scope.launch { manual.animateTo(0f, tween(320, easing = HydrogenEase)) }
+            scope.launch {
+                val m = manual.value
+                if (m != 0f) {
+                    l.indices.forEach { offs[it].snapTo(offs[it].value + m) }
+                    manual.snapTo(0f)
+                    layoutRev++
+                }
+                Engine.seek((tMs - offset).coerceAtLeast(0))
+            }
             Unit
         }
     }
@@ -192,6 +210,7 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
         .draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical,
             onDragStarted = { backJob?.cancel(); browsing = true; bounds(); manual.stop() },
             onDragStopped = { v -> scope.launch { manual.animateDecay(v, androidx.compose.animation.core.exponentialDecay(.6f)) }; scheduleBack() })) {
+        key(l) {
         Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 22.dp, end = 30.dp, top = 8.dp)) {
             val sMax = LyricPref.activeScale.coerceIn(1f, 1.35f)
             l.forEachIndexed { i, line ->
@@ -210,11 +229,13 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
                     manual = manual,
                     readyState = readyState,
                     onPlacedY = { y ->
-                        val first = tops[i] < 0f
+                        val prev = tops[i]
                         tops[i] = y
-                        if (first) {
+                        if (prev < 0f) {
                             measuredCount++
                             if (measuredCount >= l.size) readyMeasured = true
+                        } else if (readyMeasured && kotlin.math.abs(prev - y) > 0.5f && i in (cur - 1)..(cur + 1)) {
+                            layoutRev++
                         }
                     },
                     onCopy = copy,
@@ -222,6 +243,7 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
                 )
             }
             Spacer(Modifier.height(400.dp))
+        }
         }
     }
 }

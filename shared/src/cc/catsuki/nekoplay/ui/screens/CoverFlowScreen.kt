@@ -162,7 +162,7 @@ import kotlin.math.roundToInt
             if (ls) { Box(Modifier.size(32.dp).press { nav.back() }, contentAlignment = Alignment.Center) { NIcon(NIcons.back, 18.dp) }; Spacer(Modifier.width(6.dp)) }
             listOf("全部", "专辑", "歌单", "最近").forEachIndexed { idx, label ->
                 val on = filter == idx
-                Box(Modifier.padding(end = 6.dp).press { filter = idx; expandedKey = null; scope.launch { pos.snapTo(0f) } }
+                Box(Modifier.padding(end = 6.dp).press { filter = idx; expandedKey = null; snapJob?.cancel(); targetIdx = 0; scope.launch { pos.snapTo(0f) } }
                     .background(if (on) p.p else p.k.copy(alpha = 0.08f)).padding(horizontal = if (ls) 10.dp else 12.dp, vertical = if (ls) 3.dp else 5.dp)) {
                     T(label, if (ls) 11 else 12, if (on) Color.White else p.k, 700)
                 }
@@ -238,6 +238,7 @@ import kotlin.math.roundToInt
                 }
             }, contentAlignment = Alignment.Center) {
 
+            if (stageW > 0f && stageH > 0f) {
             val coverDp: Dp = with(LocalDensity.current) {
                 val raw = if (ls) minOf(stageW * 0.30f, stageH * 0.64f).coerceIn(108f * density, 220f * density)
                 else minOf(stageW * 0.44f, stageH * 0.56f).coerceIn(160f * density, 300f * density)
@@ -299,6 +300,7 @@ import kotlin.math.roundToInt
                         onTap = { if (isCenter) onCenterTap(item) else if (expandedKey == null) snapTo(i) },
                     )
                 }
+            }
             }
         }
 

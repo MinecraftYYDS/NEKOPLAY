@@ -114,7 +114,9 @@ import kotlinx.coroutines.launch
             else -> -1
         }
         val sliding = !AnimStyle.off
-        val indY = animateFloatAsState(if (navIdx >= 0) navIdx.toFloat() else 0f, Motion.standard(), label = "sby")
+        var lastNavIdx by remember { mutableIntStateOf(0) }
+        if (navIdx >= 0) lastNavIdx = navIdx
+        val indY = animateFloatAsState(lastNavIdx.toFloat(), Motion.standard(), label = "sby")
         val indA = animateFloatAsState(if (navIdx >= 0) 1f else 0f, Motion.quick(), label = "sba")
         Box(Modifier.fillMaxWidth()) {
             // 连贯滑动的选中高亮块：切菜单时蓝色底块顺滑滑到新位置，由统一 Motion 令牌驱动
@@ -131,7 +133,7 @@ import kotlinx.coroutines.launch
                 if (cfOn) SideItem(NIcons.disc, tr("封面墙"), navIdx == 5, sliding) { nav.player = false; nav.stack.clear(); nav.push(Page.CoverFlow) }
                 // 插件入口（Plugin API v3 entries，where 含 nav）
                 PluginBridge.entries("nav").forEach { e -> val pg = Page.PluginPage(e.pid, e.route)
-                    SideItem(pluginIcon(e.icon), e.title, nav.stack.lastOrNull() == pg && !nav.player, sliding) { nav.player = false; nav.stack.clear(); nav.push(pg) } }
+                    SideItem(pluginIcon(e.icon), e.title, nav.stack.lastOrNull() == pg && !nav.player, false) { nav.player = false; nav.stack.clear(); nav.push(pg) } }
             }
         }
         Spacer(Modifier.height(14.dp))

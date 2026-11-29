@@ -214,10 +214,11 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
             }
             Spacer(Modifier.height(2.dp))
             // 换句：新句从下面淡入
+            val contentAlign = when (DeskLyric.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.CenterEnd; else -> Alignment.Center }
             androidx.compose.animation.AnimatedContent(text, Modifier.graphicsLayer { alpha = DeskLyric.textAlpha }, transitionSpec = {
                 (androidx.compose.animation.fadeIn(Motion.standard()) + androidx.compose.animation.slideInVertically(Motion.standard()) { it / 4 }) togetherWith
                     androidx.compose.animation.fadeOut(Motion.quick())
-            }, label = "dl") { tx ->
+            }, contentAlignment = contentAlign, label = "dl") { tx ->
                 var lay by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Box(contentAlignment = Alignment.Center) {
                     if (DeskLyric.stroke) BasicText(tx, style = main.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .28f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -245,13 +246,15 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                     })
                 }
             }
-            if (sub.isNotEmpty()) {
+            if (DeskLyric.lineMode != 0 || sub.isNotEmpty()) {
                 val st2 = remember(main, DeskLyric.size, DeskLyric.bold) {
                     main.copy(fontSize = (DeskLyric.size * .52f).sp, fontWeight = FontWeight(if (DeskLyric.bold) 600 else 400))
                 }
-                Box(Modifier.padding(top = 2.dp).graphicsLayer { alpha = DeskLyric.textAlpha }, contentAlignment = Alignment.Center) {
-                    if (DeskLyric.stroke) BasicText(sub, style = st2.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .16f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(sub, style = st2.copy(color = Color.White.copy(alpha = .9f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val showSub = sub.isNotEmpty()
+                val subText = if (showSub) sub else " "
+                Box(Modifier.padding(top = 2.dp).graphicsLayer { alpha = if (showSub) DeskLyric.textAlpha else 0f }, contentAlignment = Alignment.Center) {
+                    if (DeskLyric.stroke && showSub) BasicText(subText, style = st2.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .16f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(subText, style = st2.copy(color = Color.White.copy(alpha = .9f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
