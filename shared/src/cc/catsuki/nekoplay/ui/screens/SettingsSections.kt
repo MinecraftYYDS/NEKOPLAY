@@ -150,8 +150,66 @@ internal fun LazyListScope.settingsAdvSection(
     if (Debug.on) item { NavRow("请求记录", "最近的接口请求和返回内容", "${Debug.reqs.collectAsState().value.size} 条") { nav.push(Page.DebugLog) } }
 }
 
+private const val HOMEPAGE_URL = "https://nekoplay.catsuki.cc"
+private const val GITHUB_URL = "https://github.com/acnekot/NEKOPLAY"
+private const val LICENSE_URL = "https://github.com/acnekot/NEKOPLAY/blob/main/LICENSE"
+
+/** 关于页的信息行：和 NavRow 同一套样式（细分隔线、无卡片），左侧多一个单色线条图标，副标题用等宽字 */
+@Composable private fun AboutRow(icon: String, title: String, sub: String, trailing: String?, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).cascadeEnter().originRippleItem().press(onClick = onClick).bottomLine().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        NIcon(icon, 20.dp, c.s)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) { T(tr(title), 16); T(sub, 13, c.s, mono = true, lh = 1.4f, lines = 3) }
+        if (trailing != null) T(tr(trailing), 13, c.s)
+        Spacer(Modifier.width(6.dp)); NIcon(NIcons.chevronRight, 16.dp, c.s)
+    }
+
+private fun shortUrl(u: String) = when (u) {
+    LICENSE_URL -> "All Rights Reserved · LICENSE"
+    else -> u.removePrefix("https://").removePrefix("http://").removeSuffix("/")
+}
+
 internal fun LazyListScope.settingsAboutSection(nav: Nav, p: Pal, scope: CoroutineScope) {
-    item { NavRow("版本", null, Updater.current, clickable = false) {} }
+    // 顶部：猫 logo + 字标 + 版本号
+    item {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            NekoAboutIcon(96.dp)
+            Spacer(Modifier.height(12.dp))
+            T("NEKOPLAY", 22, p.k, 900)
+            T(Updater.current, 12, p.s, mono = true, ls = .1f)
+        }
+    }
+
+    item { Group("BUILD") }
+    item {
+        val copy = rememberCopy()
+        val verText = "${Updater.current} / ${if (Edition.store) "Store" else if (Updater.nightly) "Beta" else "Direct"}"
+        AboutRow(NIcons.code, "版本", verText, "复制") { copy("NEKOPLAY $verText", "版本号") }
+    }
+    item {
+        val copy = rememberCopy()
+        val devInfo = remember { Plat.impl.deviceInfo() }
+        val verText = "${Updater.current} / ${if (Edition.store) "Store" else if (Updater.nightly) "Beta" else "Direct"}"
+        AboutRow(NIcons.phone, "系统", devInfo, "复制") { copy("NEKOPLAY $verText\n$devInfo", "设备信息") }
+    }
+
+    item { Group("LINKS") }
+    listOf(
+        Triple(NIcons.globe, "官网", HOMEPAGE_URL),
+        Triple(NIcons.github, "GitHub", GITHUB_URL),
+        Triple(NIcons.doc, "授权条款", LICENSE_URL),
+        Triple(NIcons.shield, "隐私政策", Edition.PRIVACY_URL),
+    ).forEach { (icon, title, url) ->
+        item {
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            AboutRow(icon, title, shortUrl(url), null) { runCatching { uri.openUri(url) }.onFailure { nav.toast = "打不开浏览器" } }
+        }
+    }
+
+    item { Group("UPDATE") }
     if (Edition.store) item { NavRow("更新", "此版本由 Microsoft Store 自动更新", null, clickable = false) {} }
     if (Edition.selfUpdate) item { SwitchRow("启动时检查更新", "打开应用时自动检查新版本并弹窗提醒", Updater.autoOn) { Updater.setAuto(it) } }
     if (Edition.selfUpdate) item {
@@ -188,11 +246,7 @@ internal fun LazyListScope.settingsAboutSection(nav: Nav, p: Pal, scope: Corouti
             }
         }
     }
-    item {
-        val uri = androidx.compose.ui.platform.LocalUriHandler.current
-        NavRow("隐私政策", "本应用如何处理你的数据", null) { runCatching { uri.openUri(Edition.PRIVACY_URL) }.onFailure { nav.toast = "打不开浏览器" } }
-    }
-    item { NavRow("源代码", "github.com/acnekot/NEKOPLAY", null, clickable = false) {} }
+    item { Group("SIGNING") }
     item {
         // 发布签名公钥：git 提交与 Release 安装包都用它签名，指纹可和 gpg --fingerprint 逐段比对
         val uri = androidx.compose.ui.platform.LocalUriHandler.current

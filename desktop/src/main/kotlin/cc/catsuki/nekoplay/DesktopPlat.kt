@@ -37,6 +37,13 @@ class DesktopPlat : PlatImpl {
         font("inter_700", FontWeight.W700), font("inter_800", FontWeight.W800), font("inter_900", FontWeight.W900))
     override val mono = FontFamily(font("mono_400", FontWeight.W400), font("mono_500", FontWeight.W500), font("mono_600", FontWeight.W600), font("mono_700", FontWeight.W700))
     override val liveBlur = true
+    override fun deviceInfo(): String {
+        val os = System.getProperty("os.name") ?: "Desktop"
+        val ver = System.getProperty("os.version") ?: ""
+        val arch = System.getProperty("os.arch") ?: ""
+        val jvm = System.getProperty("java.version") ?: ""
+        return "$os $ver ($arch) / JVM $jvm".trim()
+    }
     private val mpvAudio = MpvAudio()
     override val audio: Audio = mpvAudio
     private val vstHost by lazy { DesktopVstHost { pipe -> mpvAudio.setPcmPipe(pipe) } }

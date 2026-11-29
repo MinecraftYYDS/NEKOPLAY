@@ -173,6 +173,12 @@ object NIcons {
     const val comment = "s|M4 5h16v11H10l-5 4v-4H4z"
     const val more = "f|M4 10.5h3.5v3.5H4zM10.25 10.5h3.5v3.5h-3.5zM16.5 10.5H20v3.5h-3.5z"
     const val radio = "s|M4 9h16v11H4zM8 5l8 4M8 14.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M14 13h3M14 16h3"
+    const val code = "s|M8 7l-5 5 5 5M16 7l5 5-5 5"
+    const val phone = "s|M7 3h10v18H7zM11 18h2"
+    const val globe = "s|M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c2.5 2.5 4 5.6 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.6-4-9s1.5-6.5 4-9"
+    const val github = "s|M9 19c-4 1.2-4-2-6-2.5M15 21v-3.5c0-1 .1-1.5-.5-2 2.5-.3 5-1.2 5-5.5 0-1.2-.4-2.2-1.2-3 .1-.3.5-1.5-.1-3 0 0-1-.3-3.2 1.2a11 11 0 0 0-6 0C6.8 3.7 5.8 4 5.8 4c-.6 1.5-.2 2.7-.1 3-.8.8-1.2 1.8-1.2 3 0 4.3 2.5 5.2 5 5.5-.4.4-.5 1-.5 2V21"
+    const val doc = "s|M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6"
+    const val shield = "s|M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3z"
 }
 private val iconCache = HashMap<String, ImageVector>()
 /** 图标路径解析失败（皮肤 / 插件给了坏数据）时退回默认图标，不让界面崩掉 */

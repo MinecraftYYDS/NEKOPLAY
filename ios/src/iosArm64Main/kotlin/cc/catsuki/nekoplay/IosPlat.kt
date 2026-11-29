@@ -67,6 +67,10 @@ class IosPlat : PlatImpl {
     /** 2GB 内存的老设备（iPhone SE 一代 / 6s）关掉实时模糊，省 GPU */
     override val liveBlur = !lowEnd
     override fun systemLang(): String = (NSLocale.preferredLanguages.firstOrNull() as? String) ?: "zh-CN"
+    override fun deviceInfo(): String {
+        val d = UIDevice.currentDevice
+        return "${d.model} / ${d.systemName} ${d.systemVersion}"
+    }
     override val audio: Audio by lazy { IosAudio(cacheDir) }
 
     /** 下载放「文件」App 里能看到的位置：我的 iPhone / NEKOPLAY / NEKOPLAY */

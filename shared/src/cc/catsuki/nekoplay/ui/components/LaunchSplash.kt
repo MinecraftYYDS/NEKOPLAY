@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -200,5 +201,43 @@ private val IconCatInk = Color(0xFF111318)
                 translationY = 80.dp.toPx() + (1f - i) * 10.dp.toPx() - m * 22.dp.toPx()
             },
         )
+    }
+}
+
+/** 关于页 logo：只画 NEKOPLAY 几何黑猫（跟随主题墨色，深色模式下自动变浅），轻点会眨眼 */
+@Composable fun NekoAboutIcon(size: androidx.compose.ui.unit.Dp = 112.dp) {
+    val p = c
+    val scope = rememberCoroutineScope()
+    val blink = remember { Animatable(1f) }
+    val catPath = remember { Path() }
+    Canvas(
+        Modifier.size(size).pointerInput(Unit) {
+            detectTapGestures {
+                scope.launch {
+                    blink.animateTo(0.08f, tween(65))
+                    blink.animateTo(1f, tween(110, easing = SplashEase))
+                }
+            }
+        }
+    ) {
+        val s = minOf(this.size.width, this.size.height)
+        val ox = (this.size.width - s) * 0.5f
+        val oy = (this.size.height - s) * 0.5f
+        catPath.reset()
+        catPath.moveTo(ox + s * 0.15f, oy + s * 0.925f)
+        catPath.lineTo(ox + s * 0.15f, oy + s * 0.12f)
+        catPath.lineTo(ox + s * 0.395f, oy + s * 0.353f)
+        catPath.lineTo(ox + s * 0.617f, oy + s * 0.353f)
+        catPath.lineTo(ox + s * 0.85f, oy + s * 0.12f)
+        catPath.lineTo(ox + s * 0.85f, oy + s * 0.925f)
+        catPath.close()
+        drawPath(catPath, p.k)
+
+        val ew = s * 0.096f
+        val eh = (s * 0.134f * blink.value).coerceAtLeast(1.8f)
+        val ey = oy + s * 0.575f - eh * 0.5f
+        val eye = p.page
+        drawRoundRect(eye, Offset(ox + s * 0.348f - ew * 0.5f, ey), Size(ew, eh), CornerRadius(ew * 0.45f, ew * 0.45f))
+        drawRoundRect(eye, Offset(ox + s * 0.652f - ew * 0.5f, ey), Size(ew, eh), CornerRadius(ew * 0.45f, ew * 0.45f))
     }
 }

@@ -100,6 +100,12 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
 
     override val name = "android"
     override fun systemLang(): String = java.util.Locale.getDefault().toLanguageTag()
+    override fun deviceInfo(): String {
+        val brand = Build.BRAND.orEmpty().replaceFirstChar { it.uppercase() }
+        val model = Build.MODEL.orEmpty()
+        val dev = if (model.startsWith(brand, ignoreCase = true)) model else "$brand $model".trim()
+        return "$dev / Android ${Build.VERSION.RELEASE} / SDK ${Build.VERSION.SDK_INT}"
+    }
     override val filesDir: File = ctx.filesDir
     override val cacheDir: File = ctx.cacheDir
     /** 公共「音乐/NEKOPLAY」：没写权限或写不进去时，退回 App 自己的音乐目录 */
