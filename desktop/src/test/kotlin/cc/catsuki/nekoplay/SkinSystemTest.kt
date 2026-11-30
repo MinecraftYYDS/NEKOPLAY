@@ -68,6 +68,18 @@ class SkinSystemTest {
         assertEquals(Color(0xFFD9386A), SkinStore.activePal()?.p)
     }
 
+    @Test fun frutigerAeroSkinRoundTripsAndStaysDecorative() {
+        val aero = SkinStore.BUILTINS.first { it.id == "skin_frutiger_aero" }
+        assertFalse(aero.paletteOnly)
+        assertFalse(aero.palette!!.dark)
+        val parsed = SkinPack.fromJson(aero.toJson())
+        assertEquals(aero.layers.size, parsed.layers.size)
+        assertEquals(3, parsed.buttons["btn.play"]?.surface?.gradient?.size)
+        assertEquals(SkinBorderMode.GlassRim, parsed.defaultBorder?.mode)
+        // 装饰层都在内容下面、不挡点击
+        assertTrue(parsed.layers.all { !it.hitTest && it.zIndex < 100f })
+    }
+
     @Test fun legacyCustomThemesMigrateToSkins() {
         val raw = org.json.JSONArray()
             .put(JSONObject().put("id", "custom_1").put("name", "我的").put("page", "#101010").put("accent", "#FF0000").put("dark", true))
