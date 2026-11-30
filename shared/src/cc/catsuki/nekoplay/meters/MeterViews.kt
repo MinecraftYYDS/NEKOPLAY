@@ -214,6 +214,7 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
     val lut = remember(stops) { Array(64) { gradient(stops, it / 63f) } }
     // 环形位图：一列频谱 = 位图的一列像素，一个频段 = 一行；每帧只画新来的列，再整张贴上去（按 colWidth 放大）
     val ring = remember { arrayOfNulls<androidx.compose.ui.graphics.ImageBitmap>(1) }
+    val ringCv = remember { arrayOfNulls<androidx.compose.ui.graphics.Canvas>(1) } // 每帧新建 Canvas 会堆原生对象，跟位图一起缓存
     val drawn = remember { longArrayOf(0L) }
     val paint = remember { androidx.compose.ui.graphics.Paint() }
     MeterCanvas(modifier) { _ ->
@@ -224,10 +225,11 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
         val head = MeterEngine.sgHead
         if (bmp == null || bmp.width != cols) {
             bmp = androidx.compose.ui.graphics.ImageBitmap(cols, rows); ring[0] = bmp
-            androidx.compose.ui.graphics.Canvas(bmp).drawRect(0f, 0f, cols.toFloat(), rows.toFloat(), paint.apply { color = lut[0] })
+            ringCv[0] = androidx.compose.ui.graphics.Canvas(bmp)
+            ringCv[0]!!.drawRect(0f, 0f, cols.toFloat(), rows.toFloat(), paint.apply { color = lut[0] })
             drawn[0] = maxOf(0L, head - minOf(cols, MeterEngine.SG_COLS))
         }
-        val cv = androidx.compose.ui.graphics.Canvas(bmp)
+        val cv = ringCv[0]!!
         // 落后太多（比如刚切回来）只补最近一屏
         var c0 = maxOf(drawn[0], head - minOf(cols, MeterEngine.SG_COLS))
         while (c0 < head) {

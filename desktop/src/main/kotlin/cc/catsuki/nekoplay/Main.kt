@@ -29,6 +29,7 @@ fun main() {
     if (!SingleInstance.acquire()) kotlin.system.exitProcess(0)
     ClickThrough.setAppId()
     Perf.markLaunch()
+    FreezeWatch.start()
     Plat.impl = DesktopPlat()
     if (Plat.prefs("ui").getString("render", "gpu") == "soft" && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE_FAST")
     Boot.initFast()

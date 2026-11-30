@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -48,6 +49,14 @@ constexpr long long TAP_FRAMES = 65536;
 float gTap[TAP_FRAMES * 2];
 std::atomic<long long> gTapTotal{0};
 
+// Last time the output device asked for audio (steady clock, ms). If the device stops pulling
+// (unplugged, invalidated, driver hiccup) the ring fills up, the pipe fills up, and mpv's audio
+// write blocks forever — which freezes every mpv call made from the UI. We watch this to avoid that.
+std::atomic<long long> gLastCallbackMs{0};
+long long nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 // Pre-allocated scratch buffers for audio callback (zero allocations on audio thread)
 constexpr int MAX_BLOCK = 4096;
 float gInInterleaved[MAX_BLOCK * 2];
@@ -56,6 +65,7 @@ float gRight[MAX_BLOCK];
 
 void audioCallback(ma_device* /*dev*/, void* pOutput, const void* /*pInput*/, ma_uint32 frameCount) {
     auto* out = static_cast<float*>(pOutput);
+    gLastCallbackMs.store(nowMs(), std::memory_order_relaxed);
     ma_uint32 total = frameCount;
     ma_uint32 offset = 0;
     while (offset < total) {
@@ -97,6 +107,25 @@ void audioCallback(ma_device* /*dev*/, void* pOutput, const void* /*pInput*/, ma
     }
 }
 
+// Hand PCM from the pipe to the output ring. When the ring is full we wait for the device (that is
+// what paces mpv to real time). If the device has stopped calling back, drop the data at real-time
+// speed instead of waiting forever, so mpv keeps playing (silently) and never blocks.
+void pushToRing(const float* data, size_t floats) {
+    size_t written = 0;
+    while (written < floats && gEngineRunning.load()) {
+        size_t w = gRing.write(data + written, floats - written);
+        written += w;
+        if (w != 0) continue;
+        if (nowMs() - gLastCallbackMs.load(std::memory_order_relaxed) > 300) {
+            size_t left = floats - written;
+            long long ms = static_cast<long long>(left / 2) * 1000 / std::max(gSampleRate, 8000);
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::max(1LL, ms)));
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
 void pipeReaderLoop() {
     float buf[2048];
 #ifdef _WIN32
@@ -119,12 +148,7 @@ void pipeReaderLoop() {
                 DWORD bytesRead = 0;
                 if (!ReadFile(hPipe, buf, sizeof(buf), &bytesRead, nullptr) || bytesRead == 0) break;
                 size_t floats = bytesRead / sizeof(float);
-                size_t written = 0;
-                while (written < floats && gEngineRunning.load()) {
-                    size_t w = gRing.write(buf + written, floats - written);
-                    written += w;
-                    if (w == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                }
+                pushToRing(buf, floats);
             }
         }
         DisconnectNamedPipe(hPipe);
@@ -141,12 +165,7 @@ void pipeReaderLoop() {
             ssize_t n = read(fd, buf, sizeof(buf));
             if (n > 0) {
                 size_t floats = static_cast<size_t>(n) / sizeof(float);
-                size_t written = 0;
-                while (written < floats && gEngineRunning.load()) {
-                    size_t w = gRing.write(buf + written, floats - written);
-                    written += w;
-                    if (w == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                }
+                pushToRing(buf, floats);
             } else if (n == 0) {
                 // Writer closed (track switch / pause): sleep briefly and wait for next write
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -319,6 +338,7 @@ NV_API const char* nv_start_engine(int sampleRate, int channels) {
         }
     }
 
+    gLastCallbackMs.store(nowMs());
     gEngineRunning.store(true);
     gPipeThread = std::thread(pipeReaderLoop);
     return dupStr(gPipePath);

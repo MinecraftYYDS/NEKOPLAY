@@ -157,26 +157,42 @@ object MeterEngine {
     private var users = 0
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // 开 / 关采样（桌面上是启动原生音频引擎、让 mpv 切到 PCM 管道）会阻塞几百毫秒，不能在界面线程做；
+    // 单线程排队，保证开关按顺序执行
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val tapCtx = Dispatchers.IO.limitedParallelism(1)
+    private var tapHeld = false // 只在 tapCtx 里读写
+    private var releaseJob: Job? = null
 
     /** 有仪表显示时调用（引用计数），没有仪表时采样和分析都停掉 */
     fun acquire() {
         users++
         if (users > 1) return
+        releaseJob?.cancel(); releaseJob = null
         val src = testSource
         val tap = Plat.impl.tap
-        if (src == null) {
-            if (tap == null) { error = "这个平台还不支持音频仪表"; return }
-            tap.acquire()?.let { error = it; return }
-        }
+        if (src == null && tap == null) { error = "这个平台还不支持音频仪表"; return }
         error = null
-        job = scope.launch { loop(tap, src) }
+        job?.cancel()
+        job = scope.launch {
+            if (src == null) {
+                val err = kotlinx.coroutines.withContext(tapCtx) { if (tapHeld) null else tap!!.acquire().also { if (it == null) tapHeld = true } }
+                if (err != null) { error = err; return@launch }
+            }
+            loop(tap, src)
+        }
     }
     fun release() {
         if (users == 0) return
         users--
         if (users > 0) return
         job?.cancel(); job = null
-        if (testSource == null) Plat.impl.tap?.release()
+        if (testSource != null) return
+        // 切页面、换布局时仪表会先卸载再装上：晚 3 秒再真正关采样，免得来回重启音频引擎（每次都会让 mpv 重开音频输出）
+        releaseJob = scope.launch {
+            delay(3000)
+            kotlinx.coroutines.withContext(tapCtx) { if (tapHeld) { tapHeld = false; Plat.impl.tap?.release() } }
+        }
     }
 
     // ---------- 分析状态（只在分析线程里碰） ----------
