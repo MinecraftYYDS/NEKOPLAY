@@ -97,7 +97,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 播放 | `player.read`、`player.control` |
 | 曲库 | `library.read` |
 | 界面 | `ui.toast`、`ui.open`、`ui.openUrl`、`ui.refresh`、`page.route` |
-| 挂载点 | `entries.nav`、`entries.home`、`actions.track` |
+| 挂载点 | `entries.nav`、`entries.home`、`actions.track`、`menu.track`（菜单项定位 / 按来源显示 / 隐藏内置项） |
 | 事件 | `events.track`、`events.play`、`events.like` |
 | 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
 | 其它 | `timer`、`lyric.transform`、`crypto.sha`、`crypto.hmac`、`ui.copy`、`net.hosts`、`perms.query` |
@@ -117,7 +117,12 @@ nk.registerFeature({
   // 入口：出现在侧栏（手机在曲库页）或主页「发现」卡片里，点了打开插件页面
   entries: [{ id: 'later', title: '稍后再听', icon: 'clock', where: ['nav'], route: 'later' }],
   // 曲目菜单动作：列表长按、播放页「更多」里多出一项，点了调 onAction(id, { track })
-  actions: [{ id: 'add', title: '稍后再听' }],
+  actions: [
+    { id: 'add', title: '稍后再听', after: 'queue' },              // 插到「加入播放队列」后面
+    { id: 'tag', title: '查看本地标签', sources: ['local'] },       // 只对本地歌显示
+  ],
+  // 隐藏曲目菜单的内置项（宿主 0.7.1+，用 nk.host.has('menu.track') 判断）
+  menu: { hide: ['vst'] },
   render(ctx) { /* ctx.route 是入口里的 route，默认等于入口 id */ },
   async onAction(action, payload) { /* … */ },
 });
@@ -129,6 +134,25 @@ nk.registerFeature({
 | `entries[].icon` | 内置图标名：`home` `library` `search` `radio` `chart` `disc` `heart` `clock` `moon` `cloud` `download` `user` `gear` `image` `comment` `queue` `play` `folder` `send` `plus`；也可以直接给一段图标路径数据（与内置图标同格式） |
 | `entries[].route` | 打开页面时放进 `ctx.route`，一个插件可以有多个入口、各自对应不同页面 |
 | `actions[].where` | 目前只有 `track`（默认） |
+| `actions[].after` / `before` | 插到某个内置项后面 / 前面（id 见下表）；锚点不存在（被隐藏了、这首歌没有这一项）或不写时放到菜单最后。多个插件动作挂同一个锚点时按声明顺序排 |
+| `actions[].sources` | 只对这些来源的歌显示：音源插件 id（如 `netease`），本地 / WebDAV 的歌是 `local`；不写都显示 |
+| `actions[].danger` | `true` 时红字显示（删除类操作） |
+| `menu.hide` | 要隐藏的内置项 id 列表；插件详情页会列出来，关掉插件就恢复 |
+
+音源插件和功能插件都可以声明 `actions` / `menu`，点了都调插件自己的 `onAction(id, { track })`。
+
+曲目菜单内置项 id（只增不减；有些项只在条件满足时出现）：
+
+| id | 项 | id | 项 |
+|---|---|---|---|
+| `next` | 下一首播放 | `comments` | 查看评论 |
+| `queue` | 加入播放队列 | `wiki` | 音乐百科（音源实现了 `songWiki`） |
+| `like` | 喜欢 / 取消喜欢 | `card` | 歌词卡片 |
+| `artist` | 歌手（每位歌手一项） | `offset` | 歌词偏移（正在播放的歌） |
+| `album` | 专辑 | `effects` | 效果器 / 均衡器 |
+| `addToPlaylist` | 添加到歌单 | `vst` | VST 插件 / 可视化仪 |
+| `removeFromPlaylist` | 从这个歌单删除 | `similar` | 相似歌曲 |
+| `download` / `deleteDownload` | 下载 / 删除下载 | `playlists` | 包含这首歌的歌单 |
 
 ## 宿主能力（API v3）
 

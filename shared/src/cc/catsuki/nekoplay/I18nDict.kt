@@ -34,7 +34,7 @@ internal object I18nDict {
         "本地歌和没登录的来源点喜欢会记在这里" to "Local & offline likes are saved here",
         "管理插件" to "Manage Plugins", "列表" to "List", "卡片" to "Grid", "收起" to "Collapse", "显示全部" to "Show All",
         "每日更新" to "Updated daily", "本机记录" to "Local history", "相似推荐" to "Similar tracks",
-        "音乐百科" to "Music Wiki", "这首歌还没有百科信息" to "No wiki info for this track yet", "在网页中查看完整百科" to "View full wiki on the web", "加载失败：" to "Failed to load: ",
+        "隐藏菜单" to "Hides menu item", "音乐百科" to "Music Wiki", "这首歌还没有百科信息" to "No wiki info for this track yet", "在网页中查看完整百科" to "View full wiki on the web", "加载失败：" to "Failed to load: ",
         "在线歌单" to "Online playlist", "本机" to "On device", "本地" to "Local", "收藏" to "Collect", "已收藏" to "Collected",
         "单曲" to "Tracks", "专辑" to "Albums", "歌手" to "Artists", "歌单" to "Playlists", "用户" to "Users", "歌词" to "Lyrics",
         // 播放与歌词
@@ -154,7 +154,7 @@ internal object I18nDict {
         "本地歌和没登录的来源点喜欢会记在这里" to "ローカル曲のお気に入りはここに保存されます",
         "管理插件" to "プラグイン管理", "列表" to "リスト", "卡片" to "グリッド", "收起" to "折りたたむ", "显示全部" to "すべて表示",
         "每日更新" to "毎日更新", "本机记录" to "端末の履歴", "相似推荐" to "関連おすすめ",
-        "音乐百科" to "楽曲百科", "这首歌还没有百科信息" to "この曲の百科情報はまだありません", "在网页中查看完整百科" to "Web で百科全文を見る", "加载失败：" to "読み込みに失敗しました：",
+        "隐藏菜单" to "メニュー項目を非表示", "音乐百科" to "楽曲百科", "这首歌还没有百科信息" to "この曲の百科情報はまだありません", "在网页中查看完整百科" to "Web で百科全文を見る", "加载失败：" to "読み込みに失敗しました：",
         "在线歌单" to "オンラインリスト", "本机" to "端末内", "本地" to "ローカル", "收藏" to "保存", "已收藏" to "保存済み",
         "单曲" to "曲", "专辑" to "アルバム", "歌手" to "アーティスト", "歌单" to "プレイリスト", "用户" to "ユーザー", "歌词" to "歌詞",
         // 再生・歌詞

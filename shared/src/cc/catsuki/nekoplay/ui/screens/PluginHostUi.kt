@@ -37,15 +37,33 @@ fun applyPluginResult(nav: Nav, r: JSONObject?) {
 /** 菜单里的插件动作：调插件 onAction(id, { track }) */
 fun runPluginAction(nav: Nav, a: PluginBridge.Action, t: Track?) {
     uiScope.launch {
-        runCatching { Plugins.dispatchPageAction(a.pid, a.id, JSONObject().put("track", t?.let { PluginBridge.trackJson(it) } ?: JSONObject.NULL)) }
+        runCatching { Plugins.dispatchMenuAction(a.pid, a.id, JSONObject().put("track", t?.let { PluginBridge.trackJson(it) } ?: JSONObject.NULL)) }
             .onSuccess { applyPluginResult(nav, it); Plugins.bump() }
             .onFailure { nav.toast = "「${a.title}」执行失败：${it.message}" }
     }
 }
 
-/** 曲目菜单里追加插件动作 */
-fun pluginActionItems(nav: Nav, t: Track, where: String = "track"): List<SheetItem> =
-    PluginBridge.actions(where).map { a -> SheetItem(a.title) { runPluginAction(nav, a, t) } }
+/**
+ * 拼曲目菜单：内置项（带 id）先去掉插件隐藏的，再把插件动作按 before / after 插到对应位置，
+ * 锚点不存在（比如被隐藏了、这首歌没有这一项）或没写的放到最后。
+ */
+fun withPluginMenu(nav: Nav, t: Track, builtin: List<Pair<String, SheetItem>>, where: String = "track"): List<SheetItem> {
+    val hidden = PluginBridge.menuHidden()
+    val out = builtin.filter { (id, _) -> id !in hidden }.toMutableList()
+    val acts = PluginBridge.actions(where).filter { it.showsFor(t) }
+    val tail = mutableListOf<SheetItem>()
+    for (a in acts) {
+        val item = SheetItem(a.title, danger = a.danger) { runPluginAction(nav, a, t) }
+        // 同一个锚点有多个插件动作时按声明顺序排：after 插在这个锚点已插入的插件项后面
+        val i = when {
+            a.before.isNotEmpty() -> out.indexOfFirst { it.first == a.before }
+            a.after.isNotEmpty() -> out.indexOfLast { it.first == a.after || it.first == "${a.after}+" }.let { if (it < 0) -1 else it + 1 }
+            else -> -1
+        }
+        if (i < 0) tail += item else out.add(i, (if (a.after.isNotEmpty()) "${a.after}+" else "") to item)
+    }
+    return out.map { it.second } + tail
+}
 
 /** 收集插件发来的界面请求（放在 Root 里，整个 App 只有一个） */
 @Composable fun PluginUiBus(nav: Nav) {

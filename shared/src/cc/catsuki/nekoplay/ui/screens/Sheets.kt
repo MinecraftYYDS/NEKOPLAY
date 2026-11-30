@@ -37,48 +37,47 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 data class SheetItem(val label: String, val danger: Boolean = false, val run: () -> Unit)
 data class SheetSpec(val title: String, val sub: String?, val items: List<SheetItem>)
 
-/** 曲目长按：下一首播放 / 加入队列 / 喜欢 / 歌手 / 专辑 */
+/**
+ * 曲目长按 / 播放页「更多」的菜单。每个内置项都有固定 id（PluginBridge.TRACK_MENU_IDS），
+ * 插件可以隐藏内置项（menu.hide），也可以用 before / after 把自己的动作插到指定位置（见 docs/plugin-api.md）
+ */
 fun trackActions(nav: Nav, t: Track, fromPl: String? = null) {
     val liked = t.id in Store.likedIds.value
+    val items = mutableListOf<Pair<String, SheetItem>>()
+    fun add(id: String, item: SheetItem) { items += id to item }
+    add("next", SheetItem("下一首播放") { Engine.enqueueNext(t); nav.toast = "已加入「下一首播放」" })
+    add("queue", SheetItem("加入播放队列") { Engine.enqueue(t); nav.toast = "已加入播放队列" })
     // 本地 / WebDAV 的歌：没有在线来源的那几项
     if (t.local) {
-        nav.sheet = SheetSpec(t.title, t.artist, buildList {
-            add(SheetItem("下一首播放") { Engine.enqueueNext(t); nav.toast = "已加入「下一首播放」" })
-            add(SheetItem("加入播放队列") { Engine.enqueue(t); nav.toast = "已加入播放队列" })
-            add(SheetItem(if (liked) "取消喜欢" else "加入「本机喜欢」") { Store.toggleLike(t) { nav.toast = it }; nav.toast = if (liked) "已取消喜欢" else "已加入「本机喜欢」" })
-            add(SheetItem("添加到歌单…") { addToPlaylist(nav, t) })
-            if (fromPl?.startsWith("lpl:") == true) add(SheetItem("从这个歌单删除", danger = true) { LocalLib.remove(fromPl, t.id); nav.toast = "已从歌单删除" })
-            if (Features.on("card")) add(SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
-            if (Features.on("offset") && Engine.state.value.current?.id == t.id) add(SheetItem("歌词偏移") { offsetSheet(nav, t) })
-            add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
-            if (Plat.impl.vst != null && Features.on("vst")) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
-            addAll(pluginActionItems(nav, t))
-        })
+        add("like", SheetItem(if (liked) "取消喜欢" else "加入「本机喜欢」") { Store.toggleLike(t) { nav.toast = it }; nav.toast = if (liked) "已取消喜欢" else "已加入「本机喜欢」" })
+        add("addToPlaylist", SheetItem("添加到歌单…") { addToPlaylist(nav, t) })
+        if (fromPl?.startsWith("lpl:") == true) add("removeFromPlaylist", SheetItem("从这个歌单删除", danger = true) { LocalLib.remove(fromPl, t.id); nav.toast = "已从歌单删除" })
+        if (Features.on("card")) add("card", SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
+        if (Features.on("offset") && Engine.state.value.current?.id == t.id) add("offset", SheetItem("歌词偏移") { offsetSheet(nav, t) })
+        add("effects", SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
+        if (Plat.impl.vst != null && Features.on("vst")) add("vst", SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
+        nav.sheet = SheetSpec(t.title, t.artist, withPluginMenu(nav, t, items))
         return
     }
-    nav.sheet = SheetSpec(t.title, t.artist, buildList {
-        add(SheetItem("下一首播放") { Engine.enqueueNext(t); nav.toast = "已加入「下一首播放」" })
-        add(SheetItem("加入播放队列") { Engine.enqueue(t); nav.toast = "已加入播放队列" })
-        add(SheetItem(if (liked) "取消喜欢" else "加入「我喜欢」") { Store.toggleLike(t) { nav.toast = it }; nav.toast = if (liked) "已取消喜欢" else "已加入「我喜欢」" })
-        t.artists.forEach { (id, name) -> add(SheetItem("歌手：$name") { nav.player = false; nav.push(Page.Artist(id, name)) }) }
-        if (t.albumId.isNotEmpty() && t.albumId != "0") add(SheetItem("专辑：${t.album}") { nav.player = false; nav.push(Page.Album(t.albumId, t.album, t.cover)) })
-        add(SheetItem("添加到歌单…") { addToPlaylist(nav, t) })
-        if (fromPl != null) add(SheetItem("从这个歌单删除", danger = true) {
-            if (fromPl.startsWith("lpl:")) { LocalLib.remove(fromPl, t.id); nav.toast = "已从歌单删除"; return@SheetItem }
-            Store.run { try { SourceApi.playlistTracks(fromPl, "del", listOf(t.id)); nav.toast = "已从歌单删除"; Store.refreshPlaylists(fromPl) } catch (e: Exception) { nav.toast = "删除失败：${e.message}" } }
-        })
-        if (Downloads.has(t.id)) add(SheetItem("删除下载", danger = true) { Downloads.delete(t.id); nav.toast = "已删除下载" })
-        else if (Features.on("dl")) add(SheetItem("下载…") { downloadSheet(nav, listOf(t)) })
-        add(SheetItem("查看评论") { nav.comments = t })
-        if (SourceApi.hasSongWiki(t.id)) add(SheetItem("音乐百科") { nav.player = false; nav.push(Page.SongWiki(t)) })
-        if (Features.on("card")) add(SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
-        if (Features.on("offset") && Engine.state.value.current?.id == t.id) add(SheetItem("歌词偏移" + LyricOffset.of(t.id).let { if (it == 0L) "" else "（%+.1f 秒）".format(it / 1000f) }) { offsetSheet(nav, t) })
-        add(SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
-        if (Plat.impl.vst != null && Features.on("vst")) add(SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
-        add(SheetItem("相似歌曲") { nav.player = false; nav.push(Page.Detail("simi", t.id, "相似：${t.title}", t.cover)) })
-        add(SheetItem("包含这首歌的歌单") { nav.player = false; nav.push(Page.Playlists("simi", t.id, "相关歌单")) })
-        addAll(pluginActionItems(nav, t))
+    add("like", SheetItem(if (liked) "取消喜欢" else "加入「我喜欢」") { Store.toggleLike(t) { nav.toast = it }; nav.toast = if (liked) "已取消喜欢" else "已加入「我喜欢」" })
+    t.artists.forEach { (id, name) -> add("artist", SheetItem("歌手：$name") { nav.player = false; nav.push(Page.Artist(id, name)) }) }
+    if (t.albumId.isNotEmpty() && t.albumId != "0") add("album", SheetItem("专辑：${t.album}") { nav.player = false; nav.push(Page.Album(t.albumId, t.album, t.cover)) })
+    add("addToPlaylist", SheetItem("添加到歌单…") { addToPlaylist(nav, t) })
+    if (fromPl != null) add("removeFromPlaylist", SheetItem("从这个歌单删除", danger = true) {
+        if (fromPl.startsWith("lpl:")) { LocalLib.remove(fromPl, t.id); nav.toast = "已从歌单删除"; return@SheetItem }
+        Store.run { try { SourceApi.playlistTracks(fromPl, "del", listOf(t.id)); nav.toast = "已从歌单删除"; Store.refreshPlaylists(fromPl) } catch (e: Exception) { nav.toast = "删除失败：${e.message}" } }
     })
+    if (Downloads.has(t.id)) add("deleteDownload", SheetItem("删除下载", danger = true) { Downloads.delete(t.id); nav.toast = "已删除下载" })
+    else if (Features.on("dl")) add("download", SheetItem("下载…") { downloadSheet(nav, listOf(t)) })
+    add("comments", SheetItem("查看评论") { nav.comments = t })
+    if (SourceApi.hasSongWiki(t.id)) add("wiki", SheetItem("音乐百科") { nav.player = false; nav.push(Page.SongWiki(t)) })
+    if (Features.on("card")) add("card", SheetItem("歌词卡片") { nav.player = false; nav.push(Page.LyricCard(t)) })
+    if (Features.on("offset") && Engine.state.value.current?.id == t.id) add("offset", SheetItem("歌词偏移" + LyricOffset.of(t.id).let { if (it == 0L) "" else "（%+.1f 秒）".format(it / 1000f) }) { offsetSheet(nav, t) })
+    add("effects", SheetItem("效果器 / 均衡器") { nav.player = false; nav.push(Page.Effects) })
+    if (Plat.impl.vst != null && Features.on("vst")) add("vst", SheetItem("VST 插件 / 可视化仪 (Beta)") { nav.player = false; nav.push(Page.Vst) })
+    add("similar", SheetItem("相似歌曲") { nav.player = false; nav.push(Page.Detail("simi", t.id, "相似：${t.title}", t.cover)) })
+    add("playlists", SheetItem("包含这首歌的歌单") { nav.player = false; nav.push(Page.Playlists("simi", t.id, "相关歌单")) })
+    nav.sheet = SheetSpec(t.title, t.artist, withPluginMenu(nav, t, items))
 }
 
 /** 选择要加入的歌单：账号里自己创建的（同一个来源才能加）和本地歌单，或新建一个 */

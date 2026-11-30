@@ -128,7 +128,7 @@ import kotlinx.coroutines.launch
             }
         }
         val caps = inst?.let { s -> CAP_NAMES.filterKeys { s.has(it) }.values.map { tr(it) } +
-            PluginBridge.entriesOf(s).map { "${tr("入口")}：${it.title}" } + PluginBridge.actionsOf(s).map { "${tr("菜单")}：${it.title}" } +
+            PluginBridge.entriesOf(s).map { "${tr("入口")}：${it.title}" } + PluginBridge.actionsOf(s).map { "${tr("菜单")}：${it.title}" } + PluginBridge.menuHiddenOf(s).map { "${tr("隐藏菜单")}：$it" } +
             listOfNotNull(if (s.background) tr("常驻后台") else null) }.orEmpty()
         if (caps.isNotEmpty()) item {
             Column(Modifier.padding(top = 26.dp)) {

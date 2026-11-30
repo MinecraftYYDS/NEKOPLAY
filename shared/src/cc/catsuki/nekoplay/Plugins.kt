@@ -108,6 +108,12 @@ object Plugins {
         if (!s.start() || !s.has("render")) return null
         return runCatching { s.call("render", ctx) as? JSONObject }.getOrNull()
     }
+    /** 菜单动作：音源插件和功能插件都能挂，所以不限类型 */
+    suspend fun dispatchMenuAction(id: String, action: String, payload: JSONObject): JSONObject? {
+        val s = get(id)?.takeIf { on(it.id) } ?: return null
+        if (!s.start() || !s.has("onAction")) return null
+        return s.call("onAction", action, payload) as? JSONObject
+    }
     suspend fun dispatchPageAction(id: String, action: String, payload: JSONObject? = null): JSONObject? {
         val s = get(id)?.takeIf { on(it.id) && it.isFeature } ?: return null
         if (!s.start() || !s.has("onAction")) return null
