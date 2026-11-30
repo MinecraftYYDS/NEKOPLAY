@@ -133,7 +133,7 @@ object Boot {
     fun init() { initFast(); initDeferred() }
     /** 重新读一遍设置（启动时、从备份恢复后） */
     fun reloadPrefs() {
-        I18n.load(); ThemePref.load(); ThemeStore.load(); SkinStore.load(); Typo.load(); Look.load(); LyricPref.load(); AnimStyle.load(); UiPref.load(); Vol.load(); Monet.load(); Sleep.load(); DeskLyric.load(); DiscordPref.load(); Debug.load(); Features.load(); PlayerLayout.load(); SidePref.load(); DlPref.load()
+        I18n.load(); ThemePref.load(); SkinStore.load(); Typo.load(); Look.load(); LyricPref.load(); AnimStyle.load(); UiPref.load(); Vol.load(); Monet.load(); Sleep.load(); DeskLyric.load(); DiscordPref.load(); Debug.load(); Features.load(); PlayerLayout.load(); SidePref.load(); DlPref.load()
         Perf.overlay.value = Plat.prefs("ui").getBoolean("perf", false)
         Store.reloadLiked(); FxStore.init(); HomeLayout.init()
     }

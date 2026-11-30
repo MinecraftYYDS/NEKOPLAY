@@ -48,11 +48,38 @@ class SkinSystemTest {
         val imported = SkinStore.importJson(legacy.toString())
         try {
             assertEquals("旧版樱花", imported.name)
-            assertEquals(SkinBorderMode.Solid, imported.defaultBorder?.mode)
+            assertTrue(imported.paletteOnly)
             assertNotNull(SkinStore.activePal())
+            // 只换配色：不当作皮肤结构，控件仍按「界面风格」绘制
+            assertEquals(null, SkinStore.active())
         } finally {
             SkinStore.deleteCustom(imported.id)
         }
+    }
+
+    @Test fun builtinThemesArePaletteOnlySkins() {
+        TestEnv.init()
+        val sakura = SkinStore.BUILTINS.first { it.id == "builtin_sakura" }
+        assertTrue(sakura.paletteOnly)
+        assertFalse(SkinStore.BUILTINS.first { it.id == "skin_cyber_cut" }.paletteOnly)
+        SkinStore.select("builtin_sakura")
+        assertEquals(sakura, SkinStore.selected())
+        assertEquals(null, SkinStore.active())
+        assertEquals(Color(0xFFD9386A), SkinStore.activePal()?.p)
+    }
+
+    @Test fun legacyCustomThemesMigrateToSkins() {
+        val raw = org.json.JSONArray()
+            .put(JSONObject().put("id", "custom_1").put("name", "我的").put("page", "#101010").put("accent", "#FF0000").put("dark", true))
+            .put(JSONObject().put("id", "builtin_sakura").put("name", "撞名"))
+            .put("garbage")
+            .toString()
+        val out = SkinStore.legacyThemesToSkins(raw, setOf("builtin_sakura"))
+        assertEquals(listOf("custom_1"), out.map { it.id })
+        assertTrue(out[0].paletteOnly)
+        assertEquals(true, out[0].palette?.dark)
+        assertEquals("#FF0000", out[0].palette?.accent)
+        assertEquals(emptyList(), SkinStore.legacyThemesToSkins(null, emptySet()))
     }
 
     @Test fun buttonCascadeMergesDefaultCategoryAndExactId() {

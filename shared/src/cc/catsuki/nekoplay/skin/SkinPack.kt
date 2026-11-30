@@ -206,6 +206,10 @@ data class SkinPack(
     val nodes: Map<String, SkinNodeStyle> = emptyMap(),
     val layers: List<SkinLayer> = emptyList(),
 ) {
+    /** 只换配色的「主题」：不带任何边框 / 形状 / 按钮 / 壳层 / 图层，界面风格仍由 Look 决定 */
+    val paletteOnly: Boolean get() = defaultBorder == null && defaultShape == null && defaultSurface == null &&
+        coverShape == null && coverBorder == null && shell == SkinShell() && buttons.isEmpty() && nodes.isEmpty() && layers.isEmpty()
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("format", "nekoplay-skin-v1")
         put("id", id)
@@ -237,14 +241,10 @@ data class SkinPack(
 
     companion object {
         fun fromJson(o: JSONObject, builtin: Boolean = false): SkinPack {
-            // 兼容旧版 nekoplay-theme-v1：直接升级包装为皮肤包
+            // 兼容旧版 nekoplay-theme-v1：包装成只换配色的皮肤包（边框风格仍跟随「界面风格」设置，和旧主题系统一致）
             if (o.optString("format") == "nekoplay-theme-v1" || (!o.has("palette") && (o.has("page") || o.has("accent")))) {
                 val tp = ThemePack.fromJson(o, builtin = builtin)
-                return SkinPack(
-                    id = tp.id, name = tp.name, author = tp.author, builtin = builtin,
-                    palette = tp,
-                    defaultBorder = if (tp.flat) SkinBorder(SkinBorderMode.None, 0f) else SkinBorder(SkinBorderMode.Solid, 1f, "\$ink"),
-                )
+                return SkinPack(id = tp.id, name = tp.name, author = tp.author, builtin = builtin, palette = tp)
             }
             val id = o.optString("id", "").trim().ifEmpty { "skin_" + System.currentTimeMillis() }
             val name = o.optString("name", "").trim().ifEmpty { "自定义皮肤" }.take(32)

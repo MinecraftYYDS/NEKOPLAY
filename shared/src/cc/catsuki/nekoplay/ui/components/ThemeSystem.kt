@@ -14,10 +14,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
 import org.json.JSONObject
 
-/** 可制作、导入、导出的主题包 */
+/** 配色包（主题）：作为 SkinPack.palette 使用；只有配色的 SkinPack 就是「主题」 */
 data class ThemePack(
     val id: String,
     val name: String,
@@ -90,193 +89,80 @@ data class ThemePack(
     }
 }
 
-object ThemeStore {
-    val BUILTINS = listOf(
-        ThemePack("builtin_benchlab", "BenchLab", "官方", dark = false, flat = false, page = "#D3E5EA", sheet = "#E2EDEE", bar = "#CBE0E7", accent = "#1A4BE0", ink = "#0E1117", muted = "#46505E", builtin = true),
-        ThemePack("builtin_sakura", "樱吹雪", "官方", dark = false, flat = true, page = "#F6E9EE", sheet = "#FBF2F5", bar = "#EEDAE2", accent = "#D9386A", ink = "#23141B", muted = "#705360", builtin = true),
-        ThemePack("builtin_matcha", "抹茶纸墨", "官方", dark = false, flat = true, page = "#E4ECE0", sheet = "#EFF4EC", bar = "#D7E3D2", accent = "#2B6E47", ink = "#16211A", muted = "#526658", builtin = true),
-        ThemePack("builtin_cyber", "赛博青", "官方", dark = true, flat = false, page = "#11141C", sheet = "#181D29", bar = "#0C0E14", accent = "#00D4FF", ink = "#EAF4FF", muted = "#8A9BB3", builtin = true),
-        ThemePack("builtin_midnight", "午夜紫", "官方", dark = true, flat = true, page = "#171624", sheet = "#211F33", bar = "#12111D", accent = "#9B72FF", ink = "#EFEAFF", muted = "#9A93B8", builtin = true),
-    )
+internal val ACCENT_SWATCHES = listOf("#1A4BE0", "#5580F7", "#D9386A", "#FF5C7A", "#2B6E47", "#00B8D9", "#9B72FF", "#E07A1A")
+internal val LIGHT_BGS = listOf("#D3E5EA", "#F6E9EE", "#E4ECE0", "#F3EFE6", "#E8EBF5", "#F5F5F7")
+internal val DARK_BGS = listOf("#1F242B", "#11141C", "#171624", "#181C18", "#20171B", "#141416")
 
-    var activeId by mutableStateOf("")
-    var customs by mutableStateOf<List<ThemePack>>(emptyList())
-    private val k get() = Plat.prefs("ui")
-
-    val all: List<ThemePack> get() = BUILTINS + customs
-    fun active(): ThemePack? = if (activeId.isEmpty()) null else all.firstOrNull { it.id == activeId }
-    fun activePal(): Pal? = active()?.toPal()
-
-    fun load() {
-        activeId = k.getString("active_theme", "") ?: ""
-        customs = runCatching {
-            val arr = JSONArray(k.getString("custom_themes", "[]") ?: "[]")
-            (0 until arr.length()).mapNotNull { runCatching { ThemePack.fromJson(arr.getJSONObject(it), builtin = false) }.getOrNull() }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun persist() {
-        val arr = JSONArray()
-        customs.forEach { arr.put(it.toJson()) }
-        k.edit().putString("active_theme", activeId).putString("custom_themes", arr.toString()).apply()
-    }
-
-    fun select(id: String) {
-        activeId = id
-        persist()
-    }
-
-    fun saveCustom(pack: ThemePack) {
-        val p = pack.copy(builtin = false)
-        customs = customs.filter { it.id != p.id } + p
-        activeId = p.id
-        persist()
-    }
-
-    fun deleteCustom(id: String) {
-        customs = customs.filter { it.id != id }
-        if (activeId == id) activeId = ""
-        persist()
-    }
-
-    fun exportCurrent(pal: Pal): String {
-        val cur = active()
-        if (cur != null) return cur.toJson().toString(2)
-        fun Color.hex(): String = "#%02X%02X%02X".format((red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
-        return ThemePack(
-            id = "export_" + System.currentTimeMillis(),
-            name = if (pal.dark) "NEKOPLAY 深色" else "NEKOPLAY 浅色",
-            author = "NEKOPLAY", dark = pal.dark, flat = Look.flat,
-            page = pal.page.hex(), sheet = pal.sheet.hex(), bar = pal.bar.hex(),
-            accent = pal.p.hex(), ink = pal.k.hex(), muted = pal.s.hex(),
-        ).toJson().toString(2)
-    }
-
-    fun importJson(raw: String): ThemePack {
-        val o = JSONObject(raw.trim())
-        if (!o.has("page") && !o.has("accent")) throw IllegalArgumentException("缺少 page 或 accent 颜色字段")
-        val p = ThemePack.fromJson(o, builtin = false)
-        val safeId = if (p.id.startsWith("builtin_")) "custom_" + System.currentTimeMillis() else p.id
-        val saved = p.copy(id = safeId)
-        saveCustom(saved)
-        return saved
-    }
-}
-
-private val ACCENT_SWATCHES = listOf("#1A4BE0", "#5580F7", "#D9386A", "#FF5C7A", "#2B6E47", "#00B8D9", "#9B72FF", "#E07A1A")
-private val LIGHT_BGS = listOf("#D3E5EA", "#F6E9EE", "#E4ECE0", "#F3EFE6", "#E8EBF5", "#F5F5F7")
-private val DARK_BGS = listOf("#1F242B", "#11141C", "#171624", "#181C18", "#20171B", "#141416")
-
-/** 设置 → 外观 里的主题商店、主题制作器与 JSON 导入导出 */
-@Composable fun ThemeStudioSection() {
+/** 主题 / 皮肤一键切换卡片行：设置 → 外观 和皮肤工坊共用（长按自定义项可复制 JSON 或删除） */
+@Composable fun SkinPickerRow(onPicked: () -> Unit = {}) {
     val nav = LocalNav.current
     val p = c
     val copy = rememberCopy()
-    var making by remember { mutableStateOf(false) }
-
-    var dName by remember { mutableStateOf("我的主题") }
-    var dDark by remember { mutableStateOf(p.dark) }
-    var dFlat by remember { mutableStateOf(Look.flat) }
-    var dAccent by remember { mutableStateOf(if (p.dark) "#5580F7" else "#1A4BE0") }
-    var dPage by remember { mutableStateOf(if (p.dark) "#1F242B" else "#D3E5EA") }
-    var dSheet by remember { mutableStateOf(if (p.dark) "#282E37" else "#E2EDEE") }
-    var dInk by remember { mutableStateOf(if (p.dark) "#E6EDF3" else "#0E1117") }
-
-    SetLine("主题系统", "一键切换预设主题，或自制 / 导出 / 导入主题 JSON（长按自定义主题可删除）") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-            item {
-                val on = ThemeStore.activeId.isEmpty()
-                Column(Modifier.width(96.dp).press { ThemeStore.select("") }.background(p.sheet).border(if (on) 2.dp else 1.dp, if (on) p.p else p.l2).padding(8.dp)) {
-                    Row(Modifier.fillMaxWidth().height(26.dp)) {
-                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFD3E5EA)))
-                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2D333B)))
-                        Box(Modifier.width(14.dp).fillMaxHeight().background(Color(0xFF1A4BE0)))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    T(if (on) "✓ 默认" else "系统默认", 12, if (on) p.p else p.k, 700, lines = 1)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+        item {
+            val on = SkinStore.activeId.isEmpty()
+            Column(Modifier.width(96.dp).press { SkinStore.livePreview = null; SkinStore.select(""); onPicked() }
+                .background(p.sheet).border(if (on) 2.dp else 1.dp, if (on) p.p else p.l2).padding(8.dp)) {
+                Row(Modifier.fillMaxWidth().height(26.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFD3E5EA)))
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2D333B)))
+                    Box(Modifier.width(14.dp).fillMaxHeight().background(Color(0xFF1A4BE0)))
                 }
+                Spacer(Modifier.height(6.dp))
+                T(if (on) "✓ " + tr("默认") else tr("系统默认"), 12, if (on) p.p else p.k, 700, lines = 1)
             }
-            items(ThemeStore.all, key = { it.id }) { tp ->
-                val on = ThemeStore.activeId == tp.id
-                val pal = remember(tp) { tp.toPal() }
-                Column(Modifier.width(96.dp).press(onLong = {
-                    if (!tp.builtin) {
-                        nav.sheet = SheetSpec(tp.name, "自定义主题", listOf(
-                            SheetItem("复制主题 JSON") { copy(tp.toJson().toString(2), "主题 JSON") },
-                            SheetItem("删除主题", danger = true) { ThemeStore.deleteCustom(tp.id); nav.toast = "已删除主题 ${tp.name}" },
+        }
+        items(SkinStore.all, key = { it.id }) { sk ->
+            val on = SkinStore.activeId == sk.id
+            val pal = remember(sk, p) { sk.palette?.toPal() ?: p }
+            val cardShape = sk.defaultShape.toComposeShape()
+            Column(
+                Modifier.width(96.dp).press(onLong = {
+                    if (!sk.builtin) {
+                        nav.sheet = SheetSpec(sk.name, if (sk.paletteOnly) "自定义主题" else "自定义皮肤", listOf(
+                            SheetItem("复制 JSON") { copy(SkinStore.exportJson(sk), "主题 JSON") },
+                            SheetItem("删除", danger = true) { SkinStore.deleteCustom(sk.id); nav.toast = tr("已删除") + " ${sk.name}" },
                         ))
-                    } else copy(tp.toJson().toString(2), "主题 JSON")
-                }) { ThemeStore.select(tp.id) }.background(pal.page).border(if (on) 2.dp else 1.dp, if (on) pal.p else p.l2).padding(8.dp)) {
-                    Row(Modifier.fillMaxWidth().height(26.dp)) {
-                        Box(Modifier.weight(1f).fillMaxHeight().background(pal.sheet))
-                        Box(Modifier.width(18.dp).fillMaxHeight().background(pal.p))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    T((if (on) "✓ " else "") + tp.name, 12, pal.k, 700, lines = 1)
+                    } else copy(SkinStore.exportJson(sk), "主题 JSON")
+                }) { SkinStore.livePreview = null; SkinStore.select(sk.id); onPicked() }
+                    .skinSurface(sk.defaultSurface, sk.defaultBorder, sk.defaultShape, pal, fallbackBg = pal.page)
+                    .border(if (on) 2.dp else 1.dp, if (on) pal.p else p.l2, cardShape)
+                    .padding(8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().height(26.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(pal.sheet))
+                    Box(Modifier.width(18.dp).fillMaxHeight().background(pal.p))
                 }
+                Spacer(Modifier.height(6.dp))
+                T((if (on) "✓ " else "") + sk.name, 12, pal.k, 700, lines = 1)
+                T(if (sk.paletteOnly) "THEME" else "SKIN", 9, pal.s, 700, mono = true)
             }
         }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.press { making = !making }.background(if (making) p.p else p.k).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                T(if (making) "收起制作器" else "制作主题", 12, if (making) Color.White else p.tagFg, 700)
-            }
-            Box(Modifier.press { copy(ThemeStore.exportCurrent(p), "主题 JSON") }.nbf(1.dp, p.k).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                T("导出 JSON", 12, p.k, 700)
-            }
-            Box(Modifier.press {
-                nav.input = InputSpec("导入主题 JSON", "粘贴导出的主题 JSON（format: nekoplay-theme-v1）") { raw ->
-                    val tp = runCatching { ThemeStore.importJson(raw) }.getOrElse { nav.toast = "主题 JSON 无效：${it.message}"; return@InputSpec }
-                    nav.toast = "已导入并应用主题：${tp.name}"
-                }
-            }.nbf(1.dp, p.k).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                T("导入 JSON", 12, p.k, 700)
+    }
+}
+
+/** 皮肤工坊里的配色编辑：深浅底、主色、背景、文字（原「主题制作器」） */
+@Composable fun PaletteEditor(pal: ThemePack, onChange: (ThemePack) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LinkBtn(if (pal.dark) "暗色底" else "浅色底", 12) {
+                val d = !pal.dark
+                onChange(pal.copy(dark = d,
+                    page = if (d) "#1F242B" else "#D3E5EA", sheet = if (d) "#282E37" else "#E2EDEE", bar = if (d) "#1B2027" else "#CBE0E7",
+                    ink = if (d) "#E6EDF3" else "#0E1117", muted = if (d) "#9DA7B3" else "#46505E"))
             }
         }
-        if (making) {
-            val preview = remember(dName, dDark, dFlat, dAccent, dPage, dSheet, dInk) {
-                ThemePack("preview", dName, "自定义", dDark, dFlat, dPage, dSheet, dPage, dAccent, dInk, if (dDark) "#9DA7B3" else "#46505E")
-            }
-            val pp = remember(preview) { preview.toPal() }
-            Column(Modifier.fillMaxWidth().padding(top = 12.dp).background(p.sheet).nbf(1.dp, p.k).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 实时迷你预览卡
-                Row(Modifier.fillMaxWidth().background(pp.page).then(if (dFlat) Modifier else Modifier.border(1.dp, pp.k)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Box(Modifier.background(pp.tagBg).padding(horizontal = 6.dp, vertical = 2.dp)) { T("PREVIEW", 10, pp.tagFg, 700, mono = true) }
-                        Spacer(Modifier.height(4.dp))
-                        T(dName.ifBlank { "未命名主题" }, 15, pp.k, 800)
-                    }
-                    Box(Modifier.background(pp.p).padding(horizontal = 12.dp, vertical = 6.dp)) { T("主色按钮", 12, Color.White, 700) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T("名称", 12, p.s, modifier = Modifier.width(42.dp))
-                    Box(Modifier.weight(1f).height(34.dp).nbf(1.dp, p.l2).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        BasicTextField(dName, { dName = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(color = p.k, fontSize = 13.sp, fontFamily = Typo.family), cursorBrush = SolidColor(p.p))
-                    }
-                    LinkBtn(if (dDark) "暗色底" else "浅色底", 12) {
-                        dDark = !dDark
-                        dPage = if (dDark) "#1F242B" else "#D3E5EA"
-                        dSheet = if (dDark) "#282E37" else "#E2EDEE"
-                        dInk = if (dDark) "#E6EDF3" else "#0E1117"
-                    }
-                    LinkBtn(if (dFlat) "无边框" else "线框", 12) { dFlat = !dFlat }
-                }
-                SwatchRow("主色", dAccent, ACCENT_SWATCHES) { dAccent = it }
-                SwatchRow("背景", dPage, if (dDark) DARK_BGS else LIGHT_BGS) { dPage = it; dSheet = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HexField("主色 Hex", dAccent, Modifier.weight(1f)) { dAccent = it }
-                    HexField("背景 Hex", dPage, Modifier.weight(1f)) { dPage = it }
-                    HexField("文字 Hex", dInk, Modifier.weight(1f)) { dInk = it }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f).height(36.dp).press {
-                        val tp = preview.copy(id = "custom_" + System.currentTimeMillis(), name = dName.trim().ifEmpty { "自定义主题" }, bar = dPage)
-                        ThemeStore.saveCustom(tp); making = false; nav.toast = "已保存并应用主题：${tp.name}"
-                    }.background(p.p), contentAlignment = Alignment.Center) { T("保存并应用", 13, Color.White, 700) }
-                    Box(Modifier.height(36.dp).press {
-                        copy(preview.copy(bar = dPage).toJson().toString(2), "制作中的主题 JSON")
-                    }.nbf(1.dp, p.k).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("复制 JSON", 12, p.k, 700) }
-                }
-            }
+        SwatchRow("主色", pal.accent, ACCENT_SWATCHES) { onChange(pal.copy(accent = it)) }
+        SwatchRow("背景", pal.page, if (pal.dark) DARK_BGS else LIGHT_BGS) { onChange(pal.copy(page = it, sheet = it, bar = it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HexField("主色 Hex", pal.accent, Modifier.weight(1f)) { onChange(pal.copy(accent = it)) }
+            HexField("背景 Hex", pal.page, Modifier.weight(1f)) { onChange(pal.copy(page = it)) }
+            HexField("文字 Hex", pal.ink, Modifier.weight(1f)) { onChange(pal.copy(ink = it)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HexField("卡片 Hex", pal.sheet, Modifier.weight(1f)) { onChange(pal.copy(sheet = it)) }
+            HexField("栏位 Hex", pal.bar, Modifier.weight(1f)) { onChange(pal.copy(bar = it)) }
+            HexField("次要文字 Hex", pal.muted, Modifier.weight(1f)) { onChange(pal.copy(muted = it)) }
         }
     }
 }

@@ -16,9 +16,18 @@ import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 全局皮肤仓库：管理内置精选皮肤、自定义皮肤持久化、热切换与 JSON 导入导出 */
+/** 全局主题 / 皮肤仓库：只换配色的主题和完整皮肤统一管理（内置精选、自定义持久化、热切换与 JSON 导入导出） */
 object SkinStore {
+    /** 只换配色的内置主题（原「主题系统」，id 保持不变以便迁移旧设置） */
+    private fun theme(id: String, name: String, dark: Boolean, page: String, sheet: String, bar: String, accent: String, ink: String, muted: String) =
+        SkinPack(id, name, "官方", builtin = true, palette = ThemePack(id, name, "官方", dark = dark, page = page, sheet = sheet, bar = bar, accent = accent, ink = ink, muted = muted, builtin = true))
+
     val BUILTINS: List<SkinPack> = listOf(
+        theme("builtin_benchlab", "BenchLab", false, "#D3E5EA", "#E2EDEE", "#CBE0E7", "#1A4BE0", "#0E1117", "#46505E"),
+        theme("builtin_sakura", "樱吹雪", false, "#F6E9EE", "#FBF2F5", "#EEDAE2", "#D9386A", "#23141B", "#705360"),
+        theme("builtin_matcha", "抹茶纸墨", false, "#E4ECE0", "#EFF4EC", "#D7E3D2", "#2B6E47", "#16211A", "#526658"),
+        theme("builtin_cyber", "赛博青", true, "#11141C", "#181D29", "#0C0E14", "#00D4FF", "#EAF4FF", "#8A9BB3"),
+        theme("builtin_midnight", "午夜紫", true, "#171624", "#211F33", "#12111D", "#9B72FF", "#EFEAFF", "#9A93B8"),
         // 1. 赛博切角：45°切角 + 霓虹青发光边框 + 胶囊切角按钮 + 悬浮底栏 + 前景细框
         SkinPack(
             id = "skin_cyber_cut",
@@ -142,10 +151,13 @@ object SkinStore {
     private val k get() = Plat.prefs("ui")
 
     val all: List<SkinPack> get() = BUILTINS + customs
-    /** 当前皮肤：每个按钮 / 边框 / 封面都会读，缓存起来，只有切换或编辑皮肤时才重新查找 */
-    private val activeState = derivedStateOf { livePreview ?: if (activeId.isEmpty()) null else BUILTINS.firstOrNull { it.id == activeId } ?: customs.firstOrNull { it.id == activeId } }
+    /** 当前选中的主题 / 皮肤（含编辑器实时预览） */
+    private val selectedState = derivedStateOf { livePreview ?: if (activeId.isEmpty()) null else BUILTINS.firstOrNull { it.id == activeId } ?: customs.firstOrNull { it.id == activeId } }
+    fun selected(): SkinPack? = selectedState.value
+    /** 生效的皮肤结构：每个按钮 / 边框 / 封面都会读，缓存起来；只换配色的主题不算皮肤，控件照常按「界面风格」绘制 */
+    private val activeState = derivedStateOf { selectedState.value?.takeUnless { it.paletteOnly } }
     fun active(): SkinPack? = activeState.value
-    private val palState = derivedStateOf { activeState.value?.palette?.toPal() }
+    private val palState = derivedStateOf { selectedState.value?.palette?.toPal() }
     fun activePal(): Pal? = palState.value
 
     fun load() {
@@ -154,7 +166,20 @@ object SkinStore {
             val arr = JSONArray(k.getString("custom_skins", "[]") ?: "[]")
             (0 until arr.length()).mapNotNull { runCatching { SkinPack.fromJson(arr.getJSONObject(it), builtin = false) }.getOrNull() }
         }.getOrDefault(emptyList())
+        migrateLegacyThemes()
         if (activeId.isNotEmpty() && all.none { it.id == activeId }) activeId = ""
+    }
+
+    /** 旧版「主题系统」（custom_themes / active_theme）并入这里：自定义主题转成只换配色的皮肤，选中状态在没开皮肤时接过来 */
+    private fun migrateLegacyThemes() {
+        val rawThemes = k.getString("custom_themes", null)
+        val oldActive = k.getString("active_theme", null)
+        if (rawThemes == null && oldActive == null) return
+        customs = customs + legacyThemesToSkins(rawThemes, all.map { it.id }.toSet())
+        if (activeId.isEmpty() && !oldActive.isNullOrEmpty()) activeId = oldActive
+        val arr = JSONArray()
+        customs.forEach { arr.put(it.toJson()) }
+        k.edit().putString("active_skin", activeId).putString("custom_skins", arr.toString()).remove("custom_themes").remove("active_theme").apply()
     }
 
     /** 写盘防抖：编辑器拖动 / 滑块每帧都会改皮肤，停手 400ms 后才整份写入 */
@@ -169,6 +194,16 @@ object SkinStore {
             list.forEach { arr.put(it.toJson()) }
             k.edit().putString("active_skin", id).putString("custom_skins", arr.toString()).apply()
         }
+    }
+
+    /** 旧 custom_themes JSON 数组 → 只换配色的皮肤（跳过已存在的 id，坏数据忽略） */
+    internal fun legacyThemesToSkins(rawThemes: String?, existingIds: Set<String>): List<SkinPack> {
+        val olds = runCatching {
+            val arr = JSONArray(rawThemes ?: "[]")
+            (0 until arr.length()).mapNotNull { i -> runCatching { ThemePack.fromJson(arr.getJSONObject(i)) }.getOrNull() }
+        }.getOrDefault(emptyList())
+        val taken = existingIds.toMutableSet()
+        return olds.filter { taken.add(it.id) }.map { SkinPack(it.id, it.name, it.author, palette = it.copy(builtin = false)) }
     }
 
     fun select(id: String) {
@@ -191,7 +226,7 @@ object SkinStore {
     }
 
     fun exportCurrent(pal: Pal): String {
-        active()?.let { return exportJson(it) }
+        selected()?.let { return exportJson(it) }
         fun Color.hex(): String = "#%02X%02X%02X".format((red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
         val basePal = ThemePack(
             id = "export_pal_" + System.currentTimeMillis(),
@@ -213,7 +248,7 @@ object SkinStore {
     fun importJson(raw: String): SkinPack {
         val o = JSONObject(raw.trim())
         val p = SkinPack.fromJson(o, builtin = false)
-        val safeId = if (p.id.startsWith("skin_") && BUILTINS.any { it.id == p.id }) "custom_" + System.currentTimeMillis() else p.id
+        val safeId = if (BUILTINS.any { it.id == p.id }) "custom_" + System.currentTimeMillis() else p.id
         // 图片贴纸：内嵌的图片解出来存到本机皮肤目录；网址、本机其它路径一律丢弃（防止皮肤偷偷联网或读别处的文件）
         val saved = p.copy(id = safeId, builtin = false, layers = p.layers.map { l ->
             if (l.type != "image" || l.asset.isEmpty()) l else l.copy(asset = importAsset(safeId, l.asset))

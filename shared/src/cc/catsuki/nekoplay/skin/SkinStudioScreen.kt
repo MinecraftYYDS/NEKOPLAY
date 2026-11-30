@@ -22,9 +22,9 @@ import kotlin.math.roundToInt
     val nav = LocalNav.current
     val p = c
     val copy = rememberCopy()
-    val active = SkinStore.active()
+    val active = SkinStore.selected().takeIf { SkinStore.livePreview == null }
 
-    var editing by remember(active?.id) {
+    var editing by remember(SkinStore.activeId) {
         mutableStateOf(
             active?.copy(builtin = false) ?: SkinPack(
                 id = "custom_" + System.currentTimeMillis(),
@@ -82,52 +82,14 @@ import kotlin.math.roundToInt
             Column {
                 Tag("SKIN STUDIO · NEKOSKIN V1"); Spacer(Modifier.height(4.dp))
                 T(tr("皮肤工坊"), Fs.HERO, w = 800, lh = 1.3f)
-                T(tr("自定义颜色、四边独立边框、圆角切角、按钮皮肤、壳层位置与 Z 轴层级（支持 JSON 一键分享）"), 13, p.s, lines = 2, lh = 1.45f)
+                T(tr("配色主题、四边独立边框、圆角切角、按钮皮肤、壳层位置与 Z 轴层级（支持 JSON 一键分享）"), 13, p.s, lines = 2, lh = 1.45f)
                 Spacer(Modifier.height(12.dp)); Rule()
             }
         }
 
-        // ---------- 皮肤列表 ----------
+        // ---------- 主题 / 皮肤列表 ----------
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    val on = SkinStore.activeId.isEmpty()
-                    Column(Modifier.width(104.dp).press { SkinStore.livePreview = null; SkinStore.select("") }
-                        .background(p.sheet).border(if (on) 2.dp else 1.dp, if (on) p.p else p.l2).padding(8.dp)) {
-                        Row(Modifier.fillMaxWidth().height(26.dp)) {
-                            Box(Modifier.weight(1f).fillMaxHeight().background(p.page))
-                            Box(Modifier.width(16.dp).fillMaxHeight().background(p.p))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        T(if (on) "✓ 默认" else "关闭皮肤", 12, if (on) p.p else p.k, 700, lines = 1)
-                    }
-                }
-                items(SkinStore.all, key = { it.id }) { sk ->
-                    val on = SkinStore.activeId == sk.id
-                    val pal = remember(sk) { sk.palette?.toPal() ?: p }
-                    val cardShape = sk.defaultShape.toComposeShape()
-                    Column(
-                        Modifier.width(104.dp).press(onLong = {
-                            if (!sk.builtin) {
-                                nav.sheet = SheetSpec(sk.name, "自定义皮肤", listOf(
-                                    SheetItem("复制皮肤 JSON") { copy(SkinStore.exportJson(sk), "皮肤 JSON") },
-                                    SheetItem("删除皮肤", danger = true) { SkinStore.deleteCustom(sk.id); nav.toast = "已删除皮肤 ${sk.name}" },
-                                ))
-                            } else copy(SkinStore.exportJson(sk), "皮肤 JSON")
-                        }) { SkinStore.livePreview = null; SkinStore.select(sk.id) }
-                            .skinSurface(sk.defaultSurface, sk.defaultBorder, sk.defaultShape, pal, fallbackBg = pal.page)
-                            .then(if (on) Modifier.border(2.dp, pal.p, cardShape) else Modifier)
-                            .padding(8.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth().height(26.dp)) {
-                            Box(Modifier.weight(1f).fillMaxHeight().background(pal.sheet))
-                            Box(Modifier.width(18.dp).fillMaxHeight().background(pal.p))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        T((if (on) "✓ " else "") + sk.name, 12, pal.k, 700, lines = 1)
-                    }
-                }
-            }
+            SkinPickerRow()
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlineBtn("导出 JSON", height = 36.dp, size = 12, pad = 10.dp) {
@@ -187,7 +149,16 @@ import kotlin.math.roundToInt
             }
         }
 
-        // ---------- 2. 边框与形状 ----------
+        // ---------- 2. 配色 ----------
+        item {
+            Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TagRow("COLORS")
+                val pal = editing.palette ?: ThemePack("custom_pal", editing.name, editing.author, dark = p.dark)
+                PaletteEditor(pal) { commitLive(editing.copy(palette = it.copy(id = editing.id + "_pal", name = editing.name, builtin = false))) }
+            }
+        }
+
+        // ---------- 3. 边框与形状 ----------
         item {
             Column(Modifier.fillMaxWidth().studioCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TagRow("BORDER & SHAPE")
@@ -332,7 +303,7 @@ import kotlin.math.roundToInt
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryBar("保存并应用皮肤", NIcons.chevronRight, Modifier.weight(1f)) {
-                    val saveId = if (editing.id.startsWith("skin_")) "custom_" + System.currentTimeMillis() else editing.id
+                    val saveId = if (SkinStore.BUILTINS.any { it.id == editing.id }) "custom_" + System.currentTimeMillis() else editing.id
                     val saved = editing.copy(id = saveId, name = editing.name.trim().ifEmpty { "自定义皮肤" }, builtin = false)
                     SkinStore.livePreview = null
                     SkinStore.saveCustom(saved)

@@ -17,10 +17,25 @@ import kotlin.math.roundToInt
 /** 设置二级页分组（外观 / 歌词 / 高级 / 关于）拆分，保持 SettingsScreen 简洁可维护 */
 internal fun LazyListScope.settingsLookSection(nav: Nav, p: Pal, sysDark: Boolean) {
     item { SwitchRow("跟随系统", "跟随系统的深浅色设置", ThemePref.mode == 0) { ThemePref.set(if (it) 0 else if (sysDark) 2 else 1) } }
-    item { SwitchRow("深色模式", if (ThemePref.mode == 0) "当前跟随系统，点击可手动切换" else "切换为暗色界面", if (ThemePref.mode == 0) sysDark else ThemePref.mode == 2) { ThemePref.set(if (it) 2 else 1) } }
-    item { NavRow("主题", "界面风格：BenchLab 粗线框 / 无边框（默认）", Look.NAMES[Look.style]) { nav.sheet = SheetSpec("选择主题", null, Look.NAMES.mapIndexed { i, n -> SheetItem((if (i == Look.style) "✓  " else "    ") + n) { Look.set(i) } }) } }
-    item { NavRow("皮肤工坊", "全自定义边框、圆角切角、按钮皮肤、位置与 Z 轴层级", SkinStore.active()?.name ?: "未启用") { nav.push(Page.SkinStudio) } }
-    item { ThemeStudioSection() }
+    item {
+        val sub = when {
+            SkinStore.activePal() != null -> "当前主题自带配色，切回默认主题后生效"
+            ThemePref.mode == 0 -> "当前跟随系统，点击可手动切换"
+            else -> "切换为暗色界面"
+        }
+        SwitchRow("深色模式", sub, if (ThemePref.mode == 0) sysDark else ThemePref.mode == 2) { ThemePref.set(if (it) 2 else 1) }
+    }
+    item {
+        SetLine("主题与皮肤", "一键切换配色主题或完整皮肤；制作、导入导出在皮肤工坊（长按自定义项可删除）") {
+            SkinPickerRow()
+            Row(Modifier.padding(top = 10.dp)) { LinkBtn("皮肤工坊", 12) { nav.push(Page.SkinStudio) } }
+        }
+    }
+    item {
+        NavRow("界面风格", "BenchLab 粗线框 / 无边框（默认）；完整皮肤会用自己的边框", Look.NAMES[Look.style]) {
+            nav.sheet = SheetSpec("界面风格", null, Look.NAMES.mapIndexed { i, n -> SheetItem((if (i == Look.style) "✓  " else "    ") + n) { Look.set(i) } })
+        }
+    }
     if (Plat.isDesktop) item { SwitchRow("自适应大小", "按窗口宽度自动微调界面比例（以 1280 宽为基准），拖大窗口更饱满、缩窄更紧凑", UiPref.autoScale) { UiPref.autoScale = it; UiPref.save() } }
     item {
         var draft by remember { mutableIntStateOf(UiPref.scale) }
