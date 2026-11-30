@@ -134,6 +134,19 @@ object SourceApi {
     suspend fun historySongs(date: String): List<Track> = listFrom("historySongs", "历史日推", date).let { (p, v) -> tracks(p, v) }
     suspend fun simiSongs(id: String): List<Track> = tracks(Plugins.pidOf(id), Plugins.callFor(id, "simiSongs", Plugins.raw(id)))
     suspend fun simiArtists(id: String): List<Artist> = arr(Plugins.callFor(id, "simiArtists", Plugins.raw(id))).map { Plugins.artistOf(Plugins.pidOf(id), it) }
+    /** 歌曲百科（曲风、语种、BPM、获奖、简介…）；音源没实现 songWiki 时返回 null */
+    suspend fun songWiki(id: String): SongWiki? {
+        val r = Plugins.callFor(id, "songWiki", Plugins.raw(id)) as? JSONObject ?: return null
+        val entries = arr(r.opt("items")).mapNotNull { o ->
+            val title = o.optString("title").trim().take(40)
+            val vs = o.optJSONArray("values")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }.orEmpty().filter { it.isNotEmpty() && it != "null" }.take(30)
+            val text = o.optString("text").trim().takeIf { it != "null" }.orEmpty().take(4000)
+            if (title.isEmpty() || (vs.isEmpty() && text.isEmpty())) null else WikiEntry(title, vs, text)
+        }
+        val url = r.optString("url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        return SongWiki(entries, url)
+    }
+    fun hasSongWiki(id: String): Boolean = Plugins.ofOrNull(id)?.has("songWiki") == true
     suspend fun simiPlaylists(songId: String): List<Playlist> = arr(Plugins.callFor(songId, "simiPlaylists", Plugins.raw(songId))).map { Plugins.playlist(Plugins.pidOf(songId), it) }
 
     // ---------- 搜索（搜索页用当前选的来源；这里给联想词和热搜） ----------
@@ -191,3 +204,7 @@ object SourceApi {
     /** 电台节目：每期节目背后是一首「歌」 */
     suspend fun radioPrograms(rid: String): List<Track> = tracks(Plugins.pidOf(rid), Plugins.callFor(rid, "radioPrograms", Plugins.raw(rid)))
 }
+
+/** 歌曲百科的一项：标题 + 若干短值（标签、语种…）或一段长文字（简介） */
+class WikiEntry(val title: String, val values: List<String>, val text: String)
+class SongWiki(val entries: List<WikiEntry>, val url: String?)

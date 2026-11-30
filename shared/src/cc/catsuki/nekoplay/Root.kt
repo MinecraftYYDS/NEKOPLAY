@@ -82,6 +82,7 @@ sealed interface Page {
     data class PluginLogin(val pid: String) : Page
     data object BtnLayout : Page
     data class LyricCard(val t: Track) : Page
+    data class SongWiki(val t: Track) : Page
     data object CoverFlow : Page
     data object SkinStudio : Page
     data class PluginPage(val id: String, val route: String = "") : Page
