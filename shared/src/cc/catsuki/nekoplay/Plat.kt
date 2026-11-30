@@ -175,6 +175,8 @@ data class VstParam(val index: Int, val id: Long, val name: String, val value: F
  */
 interface AudioTap {
     val sampleRate: Int
+    /** tap 拿到的数据比耳朵听到的早多少毫秒（安卓 AudioTrack 还有一段缓冲没播），仪表按这个往后对齐 */
+    val leadMs: Int get() = 0
     /** 开始采样；返回错误信息，null 表示成功 */
     fun acquire(): String?
     fun release()

@@ -243,7 +243,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                         val ct = lerp(nowTop, 8 * dp, lt)
                         translationX = cl + cs + 12 * dp; translationY = ct + (cs - 38 * dp) / 2; alpha = ((lt - .75f) / .25f).coerceIn(0f, 1f)
                     }) { T(t.title, 16, w = 800, lh = 1.25f, lines = 2, modifier = Modifier.press(onLong = { copy(t.title, "歌名") }) {}); T(t.artist, 13, p.s, lh = 1.3f, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) }) }
-                    PlayerMeterStrip(Modifier.align(Alignment.BottomCenter).padding(bottom = with(d) { ctrlH.toDp() }), coverDp) { ltState.value } // 仪表带；下面控制组两页位置完全一致
+                    PlayerMeterStrip(Modifier.align(Alignment.BottomCenter), ctrlH, free - nowTop - coverNow) { ltState.value } // 仪表带：在歌名和控制组之间居中
                     val bx = BtnCtx(t, st, showTr) { showTr = !showTr }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(d) { ctrlH.toDp() }).skinNode("player.controls")) {
                         Controls(t, st) { SlotRow(false, "left", bx); Spacer(Modifier.weight(1f)); SlotRow(false, "right", bx) }

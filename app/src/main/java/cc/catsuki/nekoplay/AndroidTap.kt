@@ -20,6 +20,8 @@ class AndroidTap : AudioTap, TeeAudioProcessor.AudioBufferSink {
     @Volatile private var encoding = C.ENCODING_PCM_16BIT
 
     override val sampleRate: Int get() = rate
+    // ExoPlayer 默认的 PCM AudioTrack 缓冲大约 250ms：这里抄到的声音要再过这么久才真正放出来
+    override val leadMs: Int get() = 250
     @Synchronized override fun acquire(): String? { users++; return null }
     @Synchronized override fun release() { if (users > 0) users-- }
 

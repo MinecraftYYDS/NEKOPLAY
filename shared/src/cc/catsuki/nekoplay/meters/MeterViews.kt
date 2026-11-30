@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,7 +108,7 @@ private fun fmtHz(f: Float) = if (f >= 1000) "${(f / 100).roundToInt() / 10f} kH
 private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.width.toFloat()) }
 
 /** 一格仪表：左上角小标题 + 本体积木 */
-@Composable fun MeterCell(spec: MeterSpec?, modifier: Modifier) {
+@Composable fun MeterCell(spec: MeterSpec?, modifier: Modifier, label: Boolean = true) {
     val p = c
     Box(modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
         if (spec == null) { T("?", 11, p.s, mono = true, modifier = Modifier.align(Alignment.Center)); return@Box }
@@ -119,13 +120,14 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
             "stereometer" -> StereoMeter(spec, Modifier.fillMaxSize())
             "loudness" -> LoudnessMeter(spec, Modifier.fillMaxSize())
         }
-        if (spec.options.optBoolean("label", true)) T(spec.title.uppercase(), 9, p.s, 700, mono = true, ls = .08f, modifier = Modifier.align(Alignment.TopStart))
+        if (label && spec.options.optBoolean("label", true)) T(spec.title.uppercase(), 9, p.s, 700, mono = true, ls = .08f, modifier = Modifier.align(Alignment.TopStart))
     }
 }
 
 /** 每帧重画：只在 draw 阶段读 tick，不触发重组 */
 @Composable private fun MeterCanvas(modifier: Modifier, draw: DrawScope.(MeterFrame) -> Unit) =
-    Canvas(modifier) { MeterEngine.tick; MeterEngine.frame?.let { draw(it) } }
+    // 每个仪表一个独立图层：每帧重画只重录自己，不连带父布局（播放页有模糊背景，连带重录很贵）
+    Canvas(modifier.graphicsLayer {}) { MeterEngine.tick; MeterEngine.frame?.let { draw(it) } }
 
 // ---------- Spectrum：对数频率、倾斜、平滑、峰值保持、悬停读数 ----------
 @Composable fun SpectrumMeter(spec: MeterSpec, modifier: Modifier) {
@@ -210,23 +212,43 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
     val hi = o.optJSONArray("range")?.optDouble(1, -10.0)?.toFloat() ?: -10f
     val colPx = o.optDouble("colWidth", 2.0).toFloat().coerceIn(1f, 8f)
     val lut = remember(stops) { Array(64) { gradient(stops, it / 63f) } }
+    // 环形位图：一列频谱 = 位图的一列像素，一个频段 = 一行；每帧只画新来的列，再整张贴上去（按 colWidth 放大）
+    val ring = remember { arrayOfNulls<androidx.compose.ui.graphics.ImageBitmap>(1) }
+    val drawn = remember { longArrayOf(0L) }
+    val paint = remember { androidx.compose.ui.graphics.Paint() }
     MeterCanvas(modifier) { _ ->
         val w = size.width; val h = size.height
-        drawRect(lut[0])
-        val rows = (h / 3f).toInt().coerceIn(8, MeterEngine.SG_BINS)
-        val rh = h / rows
-        val cols = (w / colPx).toInt()
+        val cols = (w / colPx).toInt().coerceAtLeast(1)
+        val rows = MeterEngine.SG_BINS
+        var bmp = ring[0]
         val head = MeterEngine.sgHead
-        for (cI in 0 until min(cols, min(head, MeterEngine.SG_COLS.toLong()).toInt())) {
-            val col = MeterEngine.sgram[((head - 1 - cI) % MeterEngine.SG_COLS).toInt()]
-            val x = w - (cI + 1) * colPx
-            for (r in 0 until rows) {
-                val b0 = r * MeterEngine.SG_BINS / rows; val b1 = (r + 1) * MeterEngine.SG_BINS / rows
-                var v = -200f; for (b in b0 until max(b1, b0 + 1)) v = max(v, col[b])
-                val t = ((v - lo) / (hi - lo)).coerceIn(0f, 1f)
-                if (t > 0.02f) drawRect(lut[(t * 63).toInt()], Offset(x, h - (r + 1) * rh), Size(colPx, rh + 0.5f))
-            }
+        if (bmp == null || bmp.width != cols) {
+            bmp = androidx.compose.ui.graphics.ImageBitmap(cols, rows); ring[0] = bmp
+            androidx.compose.ui.graphics.Canvas(bmp).drawRect(0f, 0f, cols.toFloat(), rows.toFloat(), paint.apply { color = lut[0] })
+            drawn[0] = maxOf(0L, head - minOf(cols, MeterEngine.SG_COLS))
         }
+        val cv = androidx.compose.ui.graphics.Canvas(bmp)
+        // 落后太多（比如刚切回来）只补最近一屏
+        var c0 = maxOf(drawn[0], head - minOf(cols, MeterEngine.SG_COLS))
+        while (c0 < head) {
+            val col = MeterEngine.sgram[(c0 % MeterEngine.SG_COLS).toInt()]
+            val x = (c0 % cols).toFloat()
+            for (r in 0 until rows) {
+                val tt = ((col[r] - lo) / (hi - lo)).coerceIn(0f, 1f)
+                paint.color = lut[(tt * 63).toInt()]
+                cv.drawRect(x, (rows - 1 - r).toFloat(), x + 1f, (rows - r).toFloat(), paint)
+            }
+            c0++
+        }
+        drawn[0] = head
+        // 环形缓冲分两段贴：最旧的在左边，最新的在右边
+        val split = (head % cols).toInt()
+        val dh = androidx.compose.ui.unit.IntSize((cols - split) * colPx.toInt(), h.toInt())
+        val iw = (w - cols * colPx).toInt() // 余下的零头放在左边
+        drawRect(lut[0])
+        drawImage(bmp, androidx.compose.ui.unit.IntOffset(split, 0), androidx.compose.ui.unit.IntSize(cols - split, rows), androidx.compose.ui.unit.IntOffset(iw, 0), dh)
+        if (split > 0) drawImage(bmp, androidx.compose.ui.unit.IntOffset(0, 0), androidx.compose.ui.unit.IntSize(split, rows),
+            androidx.compose.ui.unit.IntOffset(iw + dh.width, 0), androidx.compose.ui.unit.IntSize(split * colPx.toInt(), h.toInt()))
     }
 }
 
@@ -238,22 +260,29 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
     val seconds = spec.options.optDouble("seconds", 4.0).toFloat().coerceIn(0.5f, 20f)
     MeterCanvas(modifier) { _ ->
         val w = size.width; val h = size.height; val mid = h / 2
-        val cols = min((seconds * 200).toInt(), MeterEngine.WAVE_COLS)
+        val total = min((seconds * 200).toInt(), MeterEngine.WAVE_COLS)
+        // 一个像素最多画一列：源列比像素多时把几列合并（min / max 取极值、三段能量取平均），时间跨度不变、绘制量按宽度封顶
+        val per = ((total + w.toInt() - 1) / w.toInt().coerceAtLeast(1)).coerceAtLeast(1)
+        val cols = total / per
         val head = MeterEngine.waveHead
         val step = w / cols
-        for (i in 0 until min(cols.toLong(), head).toInt()) {
-            val k = ((head - 1 - i) % MeterEngine.WAVE_COLS).toInt()
-            val x = w - (i + 1) * step
-            val color = if (mono) one else {
-                val l = MeterEngine.waveLow[k]; val m = MeterEngine.waveMid[k] * 1.6f; val hh = MeterEngine.waveHigh[k] * 2.6f
-                val s = l + m + hh + 1e-6f
-                Color(
-                    (cLow.red * l + cMid.red * m + cHigh.red * hh) / s,
-                    (cLow.green * l + cMid.green * m + cHigh.green * hh) / s,
-                    (cLow.blue * l + cMid.blue * m + cHigh.blue * hh) / s,
-                )
+        // 合并的分组按绝对列号对齐（不跟着最新一列走），否则每帧分组都变、整条波形会闪；不满一组的零头用小数位移补上，滚动是平滑的
+        val done = head - head % per
+        val frac = (head % per).toFloat() / per * step
+        for (i in 0 until min(cols.toLong(), done / per).toInt()) {
+            var lo = 1f; var hi = -1f; var l = 0f; var m = 0f; var hh = 0f
+            for (j in 0 until per) {
+                val k = ((done - 1 - i * per - j) % MeterEngine.WAVE_COLS).toInt()
+                lo = min(lo, MeterEngine.waveMin[k]); hi = max(hi, MeterEngine.waveMax[k])
+                l += MeterEngine.waveLow[k]; m += MeterEngine.waveMid[k]; hh += MeterEngine.waveHigh[k]
             }
-            drawRect(color, Offset(x, mid - MeterEngine.waveMax[k].coerceIn(-1f, 1f) * mid), Size(step + 0.6f, max(1f, (MeterEngine.waveMax[k] - MeterEngine.waveMin[k]).coerceIn(0f, 2f) * mid)))
+            val x = w - (i + 1) * step - frac
+            val color = if (mono) one else {
+                m *= 1.6f; hh *= 2.6f
+                val s = l + m + hh + 1e-6f
+                Color((cLow.red * l + cMid.red * m + cHigh.red * hh) / s, (cLow.green * l + cMid.green * m + cHigh.green * hh) / s, (cLow.blue * l + cMid.blue * m + cHigh.blue * hh) / s)
+            }
+            drawRect(color, Offset(x, mid - hi.coerceIn(-1f, 1f) * mid), Size(step + 0.6f, max(1f, (hi - lo).coerceIn(0f, 2f) * mid)))
         }
     }
 }

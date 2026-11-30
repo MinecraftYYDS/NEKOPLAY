@@ -6,7 +6,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -35,47 +35,56 @@ fun MeterPreset.stripMeters(specs: Map<String, MeterSpec>): List<String> =
 fun MeterPreset.loudnessMeter(specs: Map<String, MeterSpec>): MeterSpec? =
     allMeters.mapNotNull { specs[it] }.firstOrNull { it.type == "loudness" } ?: specs.values.firstOrNull { it.type == "loudness" }
 
-/** 播放页仪表带 */
+/** 播放页仪表带：上面一排是仪表（左右滑） + 固定的响度块；下面一行仪表名，当前的加粗，点名字直接跳过去 */
 @Composable fun MeterStrip(preset: MeterPreset, specs: Map<String, MeterSpec>, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
     DisposableEffect(Unit) { MeterEngine.acquire(); onDispose { MeterEngine.release() } }
     val p = c
+    val scope = rememberCoroutineScope()
     val ids = remember(preset.key, specs.keys) { preset.stripMeters(specs) }
     val loud = remember(preset.key, specs.keys) { preset.loudnessMeter(specs) }
     val pager = rememberPagerState { ids.size.coerceAtLeast(1) }
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().height(84.dp).background(p.l1)) {
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxHeight()) { i -> MeterCell(specs[ids.getOrNull(i)], Modifier.fillMaxSize().press(onClick = onOpen)) }
+        Row(Modifier.fillMaxWidth().height(STRIP_METER_H).background(p.l1)) {
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxHeight()) { i ->
+                MeterCell(specs[ids.getOrNull(i)], Modifier.fillMaxSize().press(onClick = onOpen), label = false)
+            }
             if (loud != null) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(p.l2))
-                CompactLoudness(loud, Modifier.width(92.dp).fillMaxHeight().press(onClick = onOpen))
+                CompactLoudness(loud, Modifier.width(84.dp).fillMaxHeight().press(onClick = onOpen))
             }
         }
-        // 页码点
-        if (ids.size > 1) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
-            ids.indices.forEach { i ->
-                Box(Modifier.padding(horizontal = 3.dp).size(if (i == pager.currentPage) 6.dp else 4.dp).clip(CircleShape)
-                    .background(if (i == pager.currentPage) p.k else p.l3))
+        // 仪表名当页码：一眼知道现在看的是什么，点名字直接切过去
+        if (ids.size > 1) Row(Modifier.fillMaxWidth().height(STRIP_TABS_H), verticalAlignment = Alignment.CenterVertically) {
+            ids.forEachIndexed { i, id ->
+                val on = i == pager.currentPage
+                T((specs[id]?.title ?: id).uppercase(), 9, if (on) p.k else p.s.copy(alpha = .6f), if (on) 800 else 600, mono = true, ls = .08f,
+                    modifier = Modifier.press { scope.launch { pager.animateScrollToPage(i) } }.padding(end = 14.dp, top = 4.dp, bottom = 4.dp))
             }
         }
     }
 }
+private val STRIP_METER_H = 60.dp
+private val STRIP_TABS_H = 24.dp
+/** 仪表带上方留的空：矮屏上歌名三行实际比封面计算时预留的高一点，留出来免得压住音质那一行 */
+private val STRIP_GAP = 26.dp
 
-/** 仪表带右边的小响度块：大号 LUFS 数字 + 一条峰值细条 */
+/** 仪表带右边的小响度块：短时 LUFS + 一条峰值细条（只有真的快削波时才变红） */
 @Composable fun CompactLoudness(spec: MeterSpec, modifier: Modifier) {
     val p = c
-    val target = spec.options.optDouble("target", -14.0).toFloat()
     var f by remember { mutableStateOf<MeterFrame?>(null) }
-    LaunchedEffect(Unit) { while (true) { f = MeterEngine.frame; kotlinx.coroutines.delay(100) } }
-    Column(modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        T("LUFS", 9, p.s, 700, mono = true, ls = .08f)
+    LaunchedEffect(Unit) { while (true) { f = MeterEngine.frame; kotlinx.coroutines.delay(150) } }
+    Column(modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
         val v = f?.shortTerm ?: -120f
-        T(if (v <= -70f) "-∞" else ((v * 10).roundToInt() / 10f).toString(), 20, if (v > target + 1) p.bad else p.k, 800, mono = true)
-        Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+        T("LUFS S", 9, p.s, 700, mono = true, ls = .08f)
+        T(if (v <= -70f) "-∞" else ((v * 10).roundToInt() / 10f).toString(), 18, p.k, 800, mono = true)
+        Canvas(Modifier.fillMaxWidth().height(3.dp).graphicsLayer {}) {
             MeterEngine.tick
             val fr = MeterEngine.frame ?: return@Canvas
             val pk = max(fr.peakL, fr.peakR)
+            val w = size.width * ((pk + 48f) / 48f).coerceIn(0f, 1f)
             drawRect(p.l2)
-            drawRect(if (pk > -1f) p.bad else p.p, size = Size(size.width * ((pk + 60f) / 60f).coerceIn(0f, 1f), size.height))
+            drawRect(p.p, size = Size(w, size.height))
+            if (pk > -0.3f) drawRect(p.bad, Offset(size.width - 4.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
         }
     }
 }
@@ -116,7 +125,7 @@ fun MeterPreset.loudnessMeter(specs: Map<String, MeterSpec>): MeterSpec? =
 @Composable fun MiniWaveLine(modifier: Modifier = Modifier) {
     DisposableEffect(Unit) { MeterEngine.acquire(); onDispose { MeterEngine.release() } }
     val col = c.p
-    Canvas(modifier) {
+    Canvas(modifier.graphicsLayer {}) {
         MeterEngine.tick
         val head = MeterEngine.waveHead
         val cols = min(600L, head).toInt()
@@ -132,15 +141,21 @@ fun MeterPreset.loudnessMeter(specs: Map<String, MeterSpec>): MeterSpec? =
 }
 
 /** 播放页仪表带占的高度（没开就是 0，封面按剩下的空间排） */
-@Composable fun playerMeterStripH(): androidx.compose.ui.unit.Dp = if (MeterBar.stripOn()) 106.dp else 0.dp
+@Composable fun playerMeterStripH(): androidx.compose.ui.unit.Dp = if (MeterBar.stripOn()) STRIP_METER_H + STRIP_TABS_H + STRIP_GAP else 0.dp
 
-/** 播放页里的仪表带：在控制组上面、和封面同宽；切到歌词页时淡出并卸载（停采样） */
-@Composable fun PlayerMeterStrip(modifier: Modifier, width: androidx.compose.ui.unit.Dp, lyricsT: () -> Float) {
+/** 播放页里的仪表带：在控制组正上方、左右边距和进度条 / 按钮一样（22dp）；切到歌词页时淡出并卸载（停采样） */
+/** ctrlH：下面控制组的高度（px）；belowCover：封面下面到控制组之间的空间（px，含歌名那几行） */
+@Composable fun PlayerMeterStrip(modifier: Modifier, ctrlH: Float, belowCover: Float, lyricsT: () -> Float) {
     val nav = LocalNav.current
     if (!MeterBar.stripOn() || nav.lyrics) return
-    val specs = Meters.specs(); val preset = MeterBar.current() ?: return
-    Box(modifier.fillMaxWidth().height(106.dp).graphicsLayer { alpha = (1 - lyricsT() / .45f).coerceIn(0f, 1f) }, contentAlignment = Alignment.TopCenter) {
-        MeterStrip(preset, specs, Modifier.width(width).padding(top = 8.dp)) { nav.player = false; nav.push(Page.Meters) }
+    val specs = remember(Plugins.rev) { Meters.specs() }
+    val preset = remember(Plugins.rev, MeterBar.preset) { MeterBar.current() } ?: return
+    // 歌名、歌手、音质三行大约 112dp；剩下的空当里让仪表带上下居中，不再死贴在控制组上面
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val bottom = with(d) { (ctrlH + ((belowCover - 112.dp.toPx()) / 2).coerceAtLeast(0f)).toDp() }
+    Box(modifier.padding(bottom = bottom).fillMaxWidth().height(playerMeterStripH()).padding(horizontal = 22.dp).graphicsLayer { alpha = (1 - lyricsT() / .45f).coerceIn(0f, 1f) },
+        contentAlignment = Alignment.BottomCenter) {
+        MeterStrip(preset, specs, Modifier.fillMaxWidth()) { nav.player = false; nav.push(Page.Meters) }
     }
 }
 
