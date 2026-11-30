@@ -185,7 +185,8 @@ object PluginBridge {
           globalThis.clearTimeout = clr; globalThis.clearInterval = clr;
           nk.sleep = (ms) => new Promise(r => setTimeout(r, ms));
           globalThis.__contrib = () => { const s = globalThis.source || {};
-            return JSON.stringify({ entries: Array.isArray(s.entries) ? s.entries : [], actions: Array.isArray(s.actions) ? s.actions : [], menu: (s.menu && typeof s.menu === 'object') ? s.menu : {} }); };
+            const arr = (v) => Array.isArray(v) ? v : [];
+            return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: (s.menu && typeof s.menu === 'object') ? s.menu : {} }); };
         })();
     """.trimIndent()
 

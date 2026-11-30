@@ -2,7 +2,7 @@ package cc.catsuki.nekoplay
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +39,8 @@ import androidx.compose.ui.unit.dp
             err != null -> item { T(tr("加载失败：") + err, 13, p.bad, lines = 4, modifier = Modifier.padding(vertical = 28.dp)) }
             w == null -> item { T("LOADING", 13, p.s, mono = true, ls = .08f, modifier = Modifier.padding(vertical = 28.dp)) }
             w.entries.isEmpty() -> item { T(tr("这首歌还没有百科信息"), 13, p.s, modifier = Modifier.padding(vertical = 28.dp)) }
-            else -> items(w.entries, key = { it.title }) { e ->
+            // key 带序号：插件给了同名的两项（比如两个「标签」）也不会让列表崩掉
+            else -> itemsIndexed(w.entries, key = { i, e -> "$i:${e.title}" }) { _, e ->
                 Column(Modifier.fillMaxWidth().cascadeEnter().bottomLine().padding(vertical = 12.dp)) {
                     T(e.title, 12, p.s, 700, mono = true, ls = .06f)
                     if (e.values.isNotEmpty()) {
