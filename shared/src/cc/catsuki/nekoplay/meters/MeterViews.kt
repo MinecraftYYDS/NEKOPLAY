@@ -243,12 +243,13 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
         drawn[0] = head
         // 环形缓冲分两段贴：最旧的在左边，最新的在右边
         val split = (head % cols).toInt()
-        val dh = androidx.compose.ui.unit.IntSize((cols - split) * colPx.toInt(), h.toInt())
+        // 列宽可以是小数（如 1.5）：按四舍五入算放大后的宽度，不然图比仪表窄、右边留一条缝
         val iw = (w - cols * colPx).toInt() // 余下的零头放在左边
+        val dh = androidx.compose.ui.unit.IntSize(((cols - split) * colPx).roundToInt(), h.toInt())
         drawRect(lut[0])
         drawImage(bmp, androidx.compose.ui.unit.IntOffset(split, 0), androidx.compose.ui.unit.IntSize(cols - split, rows), androidx.compose.ui.unit.IntOffset(iw, 0), dh)
         if (split > 0) drawImage(bmp, androidx.compose.ui.unit.IntOffset(0, 0), androidx.compose.ui.unit.IntSize(split, rows),
-            androidx.compose.ui.unit.IntOffset(iw + dh.width, 0), androidx.compose.ui.unit.IntSize(split * colPx.toInt(), h.toInt()))
+            androidx.compose.ui.unit.IntOffset(iw + dh.width, 0), androidx.compose.ui.unit.IntSize((w.toInt() - iw - dh.width).coerceAtLeast(1), h.toInt()))
     }
 }
 
