@@ -36,8 +36,8 @@ internal fun confirmPluginNotice(nav: Nav, proceed: () -> Unit) {
 /** 插件中心当前标签：放在页面外面，进详情页再返回时停留在原来的标签 */
 private var pluginTab by mutableIntStateOf(0)
 
-internal fun kindLabel(kind: String): String = when (kind.lowercase()) { "motion" -> "动效插件"; "page" -> "页面插件"; "feature" -> "功能插件"; else -> "音源插件" }
-internal fun kindIcon(kind: String): String = when (kind.lowercase()) { "motion" -> NIcons.shift; "page" -> NIcons.image; "feature" -> NIcons.gear; else -> NIcons.disc }
+internal fun kindLabel(kind: String): String = when (kind.lowercase()) { "motion" -> "动效插件"; "meter" -> "仪表插件"; "page" -> "页面插件"; "feature" -> "功能插件"; else -> "音源插件" }
+internal fun kindIcon(kind: String): String = when (kind.lowercase()) { "motion" -> NIcons.shift; "meter" -> NIcons.chart; "page" -> NIcons.image; "feature" -> NIcons.gear; else -> NIcons.disc }
 
 /** 设置 → 插件：已安装 / 发现 / 订阅与导入 三个标签；单个插件的能力、权限、登录、删除都放在详情页 */
 @Composable fun PluginsPage() {
@@ -92,7 +92,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.installedSection(nav:
             Spacer(Modifier.height(14.dp)); OutlineBtn("去发现", height = 42.dp, size = 14, pad = 16.dp) { pluginTab = 1 }
         }
     }
-    listOf("source", "feature", "page", "motion").forEach { k ->
+    listOf("source", "feature", "page", "motion", "meter").forEach { k ->
         val g = list.filter { it.kind.name.lowercase() == k }
         if (g.isEmpty()) return@forEach
         item(key = "h_$k") { Column(Modifier.padding(top = 22.dp, bottom = 2.dp)) { TagRow(tr(kindLabel(k)), 12.dp) { T(two(g.size), 13, c.s, mono = true) } } }

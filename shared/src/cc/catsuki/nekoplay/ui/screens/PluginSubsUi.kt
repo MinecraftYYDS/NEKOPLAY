@@ -28,7 +28,7 @@ internal fun LazyListScope.discoverSection(nav: Nav, avail: List<PluginSubs.Item
             T(tr("想要更多插件，可以在「订阅与导入」里添加别的订阅地址。"), 13, c.s, lines = 2, lh = 1.5f, modifier = Modifier.padding(top = 4.dp))
         }
     }
-    listOf("source", "feature", "page", "motion").forEach { k ->
+    listOf("source", "feature", "page", "motion", "meter").forEach { k ->
         val g = avail.filter { it.type.lowercase().let { t -> if (k == "source") t == "source" || t.isEmpty() else t == k } }
         if (g.isEmpty()) return@forEach
         item(key = "dh_$k") { Column(Modifier.padding(top = 22.dp, bottom = 2.dp)) { TagRow(tr(kindLabel(k)), 12.dp) { T(two(g.size), 13, c.s, mono = true) } } }

@@ -148,6 +148,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     override val mono = FontFamily(Font(R.font.mono_400, FontWeight.W400), Font(R.font.mono_500, FontWeight.W500), Font(R.font.mono_600, FontWeight.W600), Font(R.font.mono_700, FontWeight.W700))
     override val liveBlur = Build.VERSION.SDK_INT >= 31
     override val audio: Audio get() = exoAudio
+    override val tap: AudioTap get() = exoAudio.tap
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -21,6 +21,8 @@ class DesktopVstHost(private val setMpvPipe: (String?) -> Unit) : VstHost {
         fun nv_start_engine(sampleRate: Int, channels: Int): Pointer?
         fun nv_stop_engine()
         fun nv_engine_running(): Int
+        fun nv_read_tap(out: FloatArray, maxFrames: Int, cursor: LongArray): Int
+        fun nv_sample_rate(): Int
         fun nv_scan_dirs(dirsJson: String?): Pointer?
         fun nv_add_plugin(path: String): Int
         fun nv_remove_plugin(id: Int): Int
@@ -103,6 +105,31 @@ class DesktopVstHost(private val setMpvPipe: (String?) -> Unit) : VstHost {
 
     private fun lastErr(): String = readStr(lib?.nv_last_error()).ifEmpty { "操作失败" }
 
+    // ---------- 仪表用的分析 tap：复用同一条 PCM 管线（mpv → 管道 → 原生引擎 → 声卡），引擎顺手记下刚播出的声音 ----------
+    private var tapUsers = 0
+    val tap = object : AudioTap {
+        override val sampleRate: Int get() = runCatching { lib?.nv_sample_rate() }.getOrNull()?.takeIf { it > 0 } ?: 48000
+        @Synchronized override fun acquire(): String? {
+            val l = lib ?: return "未找到原生音频库（${errMsg ?: "libnekoplay_vst"}）"
+            if (tapUsers == 0 && l.nv_engine_running() == 0) {
+                val pipe = readStr(l.nv_start_engine(48000, 2))
+                if (pipe.isEmpty()) return lastErr()
+                setMpvPipe(pipe)
+            }
+            tapUsers++
+            return null
+        }
+        @Synchronized override fun release() {
+            if (tapUsers == 0) return
+            tapUsers--
+            val l = lib ?: return
+            if (tapUsers == 0 && !_enabled) { setMpvPipe(null); l.nv_stop_engine() }
+        }
+        // 老版本原生库没有 nv_read_tap：当作没有数据
+        override fun read(out: FloatArray, maxFrames: Int, cursor: LongArray): Int =
+            runCatching { lib?.nv_read_tap(out, maxFrames.coerceAtMost(out.size / 2), cursor) ?: 0 }.getOrDefault(0)
+    }
+
     private fun saveChain() {
         val raw = chain.joinToString("\n") { "${it.path}\t${if (it.bypass) "1" else "0"}" }
         prefs.edit().putString("chain", raw).apply()
@@ -137,8 +164,8 @@ class DesktopVstHost(private val setMpvPipe: (String?) -> Unit) : VstHost {
             setMpvPipe(pipe)
             _enabled = true
         } else {
-            setMpvPipe(null)
-            l.nv_stop_engine()
+            // 仪表还在用 PCM 管线时只关掉 VST，不停引擎
+            if (tapUsers == 0) { setMpvPipe(null); l.nv_stop_engine() }
             _enabled = false
         }
         prefs.edit().putBoolean("enabled", _enabled).apply()

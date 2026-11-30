@@ -77,7 +77,7 @@ import androidx.compose.runtime.withFrameMillis
         val floatInset = if (sh?.miniBarPos == "floatBottom") ((sh.miniBarShape?.tl ?: 14f) * 0.65f).coerceIn(8f, 20f).dp else null // 悬浮底栏：进度条缩进到圆角里、贴底
         Box(if (floatInset == null) Modifier.offset(y = (-7).dp) else Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = floatInset).offset(y = 2.dp)) {
             ScrubBar(t.durationMs) { scrub = it } }
-        // 拖动时，时间气泡跟着手指（去掉 BoxWithConstraints，直接用已测宽度定位）
+        if (MeterBar.miniWaveOn()) MiniWaveLine(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp).graphicsLayer { alpha = .4f }) // 底部细波形；拖动时时间气泡跟着手指
         scrub?.let { f ->
             val bubbleW = with(dens) { 52.dp.toPx() }
             val pad = with(dens) { 4.dp.toPx() }
@@ -177,8 +177,8 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                     val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f); val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                     val w = boxW
                     val bottomPad = with(d) { WindowInsets.navigationBars.getBottom(d).toFloat() }
-                    val ctrlH = with(d) { 156.dp.toPx() } + bottomPad
-                    val free = boxH - ctrlH
+                    val ctrlH = with(d) { 156.dp.toPx() } + bottomPad; val stripH = with(d) { playerMeterStripH().toPx() } // 仪表带开着时封面让出它的高度
+                    val free = boxH - ctrlH - stripH
                     val dp = with(d) { 1.dp.toPx() }
                     // 下面要留给歌名、歌手、音质三行；矮屏这三行各只占一行，封面左右只留 12dp
                     val sh = Screen.short
@@ -243,7 +243,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                         val ct = lerp(nowTop, 8 * dp, lt)
                         translationX = cl + cs + 12 * dp; translationY = ct + (cs - 38 * dp) / 2; alpha = ((lt - .75f) / .25f).coerceIn(0f, 1f)
                     }) { T(t.title, 16, w = 800, lh = 1.25f, lines = 2, modifier = Modifier.press(onLong = { copy(t.title, "歌名") }) {}); T(t.artist, 13, p.s, lh = 1.3f, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) }) }
-                    // 控制组（两页位置完全一致）
+                    PlayerMeterStrip(Modifier.align(Alignment.BottomCenter).padding(bottom = with(d) { ctrlH.toDp() }), coverDp) { ltState.value } // 仪表带；下面控制组两页位置完全一致
                     val bx = BtnCtx(t, st, showTr) { showTr = !showTr }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(d) { ctrlH.toDp() }).skinNode("player.controls")) {
                         Controls(t, st) { SlotRow(false, "left", bx); Spacer(Modifier.weight(1f)); SlotRow(false, "right", bx) }

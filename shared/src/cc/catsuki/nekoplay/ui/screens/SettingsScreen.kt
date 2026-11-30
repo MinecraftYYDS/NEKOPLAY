@@ -122,6 +122,14 @@ import kotlinx.coroutines.withContext
         if (Features.on("vst")) Plat.impl.vst?.let { v ->
             item { NavRow("VST 插件 (Beta)", "实验性：加载 VST3 / VST2 音效与可视化仪（如 MiniMeters），支持置顶浮窗", if (v.enabled) "${v.chain.size} 个运行中" else if (v.chain.isNotEmpty()) "已停用（${v.chain.size}）" else "关") { nav.push(Page.Vst) } }
         }
+        if (MeterBar.available) {
+            item { NavRow("音频仪表", "频谱、波形、相位、示波器、响度、瀑布频谱（由仪表插件提供）", MeterBar.current()?.title) { nav.push(Page.Meters) } }
+            if (Plat.isDesktop) item { SwitchRow("桌面仪表条", "吸附在屏幕上 / 下边缘置顶显示；拖分隔线调宽度，右键切换布局和吸附位置", MeterBar.visible) { MeterBar.show(it) } }
+            else {
+                item { SwitchRow("播放页仪表带", "封面下面一条，左右滑切换仪表，点一下打开全屏仪表", MeterBar.strip) { MeterBar.showStrip(it) } }
+                item { SwitchRow("迷你播放条波形", "底部播放条上显示一条细波形", MeterBar.miniWave) { MeterBar.showMiniWave(it) } }
+            }
+        }
         item { val ms = listOf(0, 150, 300, 800); SetLine("淡入淡出", "暂停、继续和切歌时音量渐变") { ChipRow(listOf("关", "短", "中", "长"), ms.indexOf(Engine.fadeMs).coerceAtLeast(0)) { Engine.setFade(ms[it]) } } }
         item { SwitchRow("无缝播放", "快播完时提前把下一首接上，歌和歌之间不会断一下（现场专辑、连续曲目）", Engine.gapless) { Engine.changeGapless(it) } }
        }

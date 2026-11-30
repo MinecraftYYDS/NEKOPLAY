@@ -48,6 +48,7 @@ class DesktopPlat : PlatImpl {
     override val audio: Audio = mpvAudio
     private val vstHost by lazy { DesktopVstHost { pipe -> mpvAudio.setPcmPipe(pipe) } }
     override val vst: VstHost get() = vstHost
+    override val tap: AudioTap get() = vstHost.tap
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val img = org.jetbrains.skia.Image.makeFromEncoded(File(path).readBytes()).toComposeImageBitmap()

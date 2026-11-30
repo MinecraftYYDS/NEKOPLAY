@@ -161,11 +161,26 @@ interface PlatImpl {
     fun memAnalysis(): String
     /** 桌面端 VST2 / VST3 实时宿主；移动端返回 null */
     val vst: VstHost? get() = null
+    /** 正在播放的声音的实时采样（给频谱 / 电平这类仪表用）；平台不支持时为 null */
+    val tap: AudioTap? get() = null
 }
 
 data class VstFound(val path: String, val name: String, val format: String)
 data class VstSlot(val id: Int, val path: String, val name: String, val format: String, val bypass: Boolean, val editorOpen: Boolean)
 data class VstParam(val index: Int, val id: Long, val name: String, val value: Float, val display: String)
+
+/**
+ * 音频分析 tap：只读、不消费正在输出的声音（交错立体声 float）。
+ * acquire / release 成对调用（引用计数），没人用时平台可以关掉采样，零开销。
+ */
+interface AudioTap {
+    val sampleRate: Int
+    /** 开始采样；返回错误信息，null 表示成功 */
+    fun acquire(): String?
+    fun release()
+    /** 读 cursor[0] 之后新写入的帧（最多 maxFrames，多了只要最新的），写进 out，更新 cursor[0]，返回帧数 */
+    fun read(out: FloatArray, maxFrames: Int, cursor: LongArray): Int
+}
 
 interface VstHost {
     val available: Boolean

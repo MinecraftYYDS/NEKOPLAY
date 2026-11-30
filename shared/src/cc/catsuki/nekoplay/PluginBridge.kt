@@ -26,7 +26,7 @@ object PluginBridge {
         "player.read", "player.control", "library.read", "ui.toast", "ui.open", "ui.openUrl", "ui.refresh",
         "timer", "entries.nav", "entries.home", "actions.track", "events.track", "events.play", "events.like",
         "nodes.switch", "nodes.slider", "nodes.select", "nodes.input", "nodes.image", "nodes.item", "nodes.progress", "nodes.tracks",
-        "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track",
+        "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track", "meters.bar",
     )
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
@@ -186,7 +186,8 @@ object PluginBridge {
           nk.sleep = (ms) => new Promise(r => setTimeout(r, ms));
           globalThis.__contrib = () => { const s = globalThis.source || {};
             const arr = (v) => Array.isArray(v) ? v : [];
-            return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: (s.menu && typeof s.menu === 'object') ? s.menu : {} }); };
+            return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: (s.menu && typeof s.menu === 'object') ? s.menu : {},
+              meters: Array.isArray(s.meters) ? s.meters : [], presets: Array.isArray(s.presets) ? s.presets : [] }); };
         })();
     """.trimIndent()
 

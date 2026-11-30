@@ -35,6 +35,8 @@ class ExoAudio(private val c: Context) : Audio {
     private var loudFx: android.media.audiofx.LoudnessEnhancer? = null
     val exo: ExoPlayer
     val player: Player
+    /** 仪表采样（TeeAudioProcessor 抄一份 PCM） */
+    val tap = AndroidTap()
     private val cache = SimpleCache(File(c.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024), StandaloneDatabaseProvider(c))
     private val upstream: DataSource.Factory
     private val hlsFactory: HlsMediaSource.Factory
@@ -53,7 +55,14 @@ class ExoAudio(private val c: Context) : Audio {
         }
         hlsFactory = HlsMediaSource.Factory(upstream)
         val ds = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        exo = ExoPlayer.Builder(c).setLoadControl(lc).setMediaSourceFactory(DefaultMediaSourceFactory(ds))
+        // 音频处理链里插一个 TeeAudioProcessor 给仪表用；其余（变速、静音跳过）保持默认
+        val rf = object : androidx.media3.exoplayer.DefaultRenderersFactory(c) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(tap)))
+                    .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
+        }
+        exo = ExoPlayer.Builder(c, rf).setLoadControl(lc).setMediaSourceFactory(DefaultMediaSourceFactory(ds))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).setLooper(Looper.getMainLooper()).build()
         exo.setAudioSessionId(sessionId)

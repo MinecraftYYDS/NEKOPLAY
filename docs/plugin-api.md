@@ -292,6 +292,39 @@ nk.register({
 
 ---
 
+### 5. 音频仪表（`@type meter` · `nk.registerMeters`，宿主 0.7.1+）
+
+MiniMeters 式实时仪表。插件**只做声明**（有哪些仪表、参数、颜色、怎么排），采样、分析（FFT、BS.1770 响度、相关性）和绘制都在本体原生一侧完成：插件拿不到原始音频，也不需要额外权限。宿主能力名 `meters.bar`。
+
+```js
+// @type meter
+nk.registerMeters({
+  meters: [
+    { id: 'spec', type: 'spectrum', title: 'Spectrum', options: { range: [-84, -6], slope: 4.5, style: 'fill' }, colors: { line: '$accent' } },
+    { id: 'lufs', type: 'loudness', options: { target: -14, big: 'S' } },
+  ],
+  presets: [
+    { id: 'mix', title: '混音监听', bar: [ { meter: 'spec', w: 4 }, { stack: [ { meter: 'lufs' } ], w: 1.5 } ],
+      mobile: { strip: ['spec'] } },
+  ],
+});
+```
+
+| 积木 `type` | `options` | `colors` |
+|---|---|---|
+| `spectrum` | `range` [低, 高] dB、`slope` dB/oct（默认 4.5）、`release` dB/s、`hold`、`style` `fill` / `line` | `line` `fill` `hold` `grid` |
+| `spectrogram` | `range`、`colWidth` 每列像素 | `map`：色带，2 个以上颜色 |
+| `waveform` | `seconds`、`color` `bands`（低 / 中 / 高三段混色）/ `mono` | `low` `mid` `high` / `line` |
+| `oscilloscope` | `window` 毫秒（过零点触发） | `line` `grid` |
+| `stereometer` | — | `dot` `grid` `good` `bad`（相关性条） |
+| `loudness` | `target` 目标 LUFS、`big` 大号数字 `M` / `S` / `I` | `bar` `over` `track` |
+
+- 所有仪表：`options.label: false` 隐藏左上角标题。颜色写 `#RRGGBB` / `#RRGGBBAA`，或主题变量 `$accent` `$k` `$s` `$l1` `$l2` `$l3` `$bg` `$sheet` `$bad`（跟随皮肤和深浅色）。
+- `presets[].bar`：一排格子，`w` 是宽度权重；`{ stack: [...] }` 在一格里竖着叠几个仪表。未知类型的仪表、空布局会被忽略。
+- `presets[].mobile.strip`：手机播放页仪表带里左右滑的仪表；不写就取布局里除响度以外的前 4 个。响度表固定显示在仪表带右边。
+- 显示位置由本体决定：桌面是吸附屏幕上 / 下边缘的置顶仪表条；手机是播放页仪表带、全屏仪表页（横屏铺成一排）和可选的迷你播放条波形。用户拖动改的宽度单独保存，插件更新不会覆盖。
+- 响度：K 计权 → 100ms 小块 → M（400ms）/ S（3s）/ I（-70 LUFS 绝对门限 + -10 LU 相对门限），换歌或用户点响度表时重新积分；通过 EBU Tech 3341 测试 1、3。
+
 ## 宿主 API（`nk`）
 
 ```js

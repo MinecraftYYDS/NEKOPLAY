@@ -43,6 +43,11 @@ ma_device gDevice{};
 bool gDeviceInit = false;
 std::thread gPipeThread;
 
+// Analysis tap history (power of two frames, interleaved stereo). Written only by the audio thread.
+constexpr long long TAP_FRAMES = 65536;
+float gTap[TAP_FRAMES * 2];
+std::atomic<long long> gTapTotal{0};
+
 // Pre-allocated scratch buffers for audio callback (zero allocations on audio thread)
 constexpr int MAX_BLOCK = 4096;
 float gInInterleaved[MAX_BLOCK * 2];
@@ -78,6 +83,15 @@ void audioCallback(ma_device* /*dev*/, void* pOutput, const void* /*pInput*/, ma
         for (int i = 0; i < chunk; ++i) {
             dst[i * 2] = gLeft[i];
             dst[i * 2 + 1] = gRight[i];
+        }
+        {
+            long long t = gTapTotal.load(std::memory_order_relaxed);
+            for (int i = 0; i < chunk; ++i) {
+                long long k = ((t + i) & (TAP_FRAMES - 1)) * 2;
+                gTap[k] = gLeft[i];
+                gTap[k + 1] = gRight[i];
+            }
+            gTapTotal.store(t + chunk, std::memory_order_release);
         }
         offset += static_cast<ma_uint32>(chunk);
     }
@@ -332,6 +346,26 @@ NV_API void nv_stop_engine() {
 #endif
     gRing.clear();
 }
+
+NV_API int nv_read_tap(float* out, int maxFrames, long long* cursor) {
+    if (!out || !cursor || maxFrames <= 0) return 0;
+    long long total = gTapTotal.load(std::memory_order_acquire);
+    long long from = *cursor;
+    if (from > total) from = total; // engine restarted / bad cursor
+    long long n = total - from;
+    long long cap = std::min<long long>(maxFrames, TAP_FRAMES / 2);
+    if (n > cap) n = cap; // too far behind: only the newest frames
+    from = total - n;
+    for (long long i = 0; i < n; ++i) {
+        long long k = ((from + i) & (TAP_FRAMES - 1)) * 2;
+        out[i * 2] = gTap[k];
+        out[i * 2 + 1] = gTap[k + 1];
+    }
+    *cursor = total;
+    return static_cast<int>(n);
+}
+
+NV_API int nv_sample_rate() { return gSampleRate; }
 
 NV_API int nv_engine_running() {
     return gEngineRunning.load() ? 1 : 0;

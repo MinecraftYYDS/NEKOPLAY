@@ -125,7 +125,7 @@ import cc.catsuki.nekoplay.trKnown
             }
         } else {
             items(extFeatures, key = { "ext_${it.id}" }) { s ->
-                val kindTag = when (s.kind) { PluginKind.MOTION -> "动效"; PluginKind.PAGE -> "页面"; else -> "功能" }
+                val kindTag = when (s.kind) { PluginKind.MOTION -> "动效"; PluginKind.PAGE -> "页面"; PluginKind.METER -> "仪表"; else -> "功能" }
                 val on = Plugins.on(s.id)
                 val desc = listOfNotNull("[$kindTag]", s.meta["desc"]).joinToString(" ")
                 Row(

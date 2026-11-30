@@ -82,6 +82,7 @@ object Plugins {
     val features get(): List<JsSource> { ensureLoaded(); rev; return list.value.filter { it.isFeature } }
     val enabledFeatures get(): List<JsSource> { ensureLoaded(); rev; return enabled.filter { it.isFeature } }
     val enabledPages get(): List<JsSource> { ensureLoaded(); rev; return enabled.filter { it.isPage } }
+    val enabledMeters get(): List<JsSource> { ensureLoaded(); rev; return enabled.filter { it.isMeter } }
     val enabledMotions get(): List<JsSource> { ensureLoaded(); rev; return enabled.filter { it.isMotion } }
     /** 读取当前启用的规范化动效插件（@type motion）导出的 profile() 配置 */
     suspend fun activeMotionProfile(): Pair<JsSource, JSONObject>? {

@@ -16,6 +16,12 @@ NV_API const char* nv_start_engine(int sampleRate, int channels);
 NV_API void nv_stop_engine();
 NV_API int nv_engine_running();
 
+// Analysis tap: the engine keeps a history of what it just played (post-VST, interleaved stereo float).
+// Copies frames written after *cursor (at most maxFrames, newest ones if more), updates *cursor, returns frame count.
+// Non-consuming: any number of readers, never blocks the audio thread.
+NV_API int nv_read_tap(float* out, int maxFrames, long long* cursor);
+NV_API int nv_sample_rate();
+
 // Plugin scanning: dirsJson is a JSON array of extra directories (or nullptr).
 // Returns allocated JSON array: [{"path":"...","name":"...","format":"VST3"|"VST2"}]
 NV_API const char* nv_scan_dirs(const char* dirsJson);

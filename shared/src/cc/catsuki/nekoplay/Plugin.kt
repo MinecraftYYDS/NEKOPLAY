@@ -41,6 +41,7 @@ enum class PluginKind(val id: String, val label: String) {
     FEATURE("feature", "功能插件"),
     PAGE("page", "页面插件"),
     MOTION("motion", "动效插件"),
+    METER("meter", "仪表插件"),
 }
 
 class JsSource(val file: File) {
@@ -80,6 +81,7 @@ class JsSource(val file: File) {
     /** 插件类型：默认 source；支持 // @type feature|page|motion 显式声明，未写时自动按槽位与导出能力识别 */
     val kind: PluginKind get() = when (meta["type"]?.lowercase()) {
         "motion", "anim", "animation" -> PluginKind.MOTION
+        "meter", "meters", "visualizer" -> PluginKind.METER
         "page", "ui", "view" -> PluginKind.PAGE
         "feature", "ext", "extension", "tool", "hook" -> PluginKind.FEATURE
         "source", "music", "audio" -> PluginKind.SOURCE
@@ -94,6 +96,7 @@ class JsSource(val file: File) {
     val isSource: Boolean get() = kind == PluginKind.SOURCE
     val isPage: Boolean get() = kind == PluginKind.PAGE
     val isMotion: Boolean get() = kind == PluginKind.MOTION
+    val isMeter: Boolean get() = kind == PluginKind.METER
     val isFeature: Boolean get() = kind != PluginKind.SOURCE
     /** 能搜的类型（头注释「// @search track,album,…」），没写就当单曲 / 专辑 / 歌单 */
     val searchTypes: Set<String> get() = meta["search"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: setOf("track", "album", "playlist")
@@ -309,6 +312,7 @@ class JsSource(val file: File) {
               registerFeature: (s) => { globalThis.source = s; },
               registerPage: (s) => { globalThis.source = s; },
               registerMotion: (s) => { globalThis.source = s; },
+              registerMeters: (s) => { globalThis.source = s; },
               host: { version: '${APP_VERSION}', platform: '${Plat.impl.name}', get lang() { return __host.lang(); } },
             };
             globalThis.console = { log: nk.log, warn: nk.log, error: nk.log };
