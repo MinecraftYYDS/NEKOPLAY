@@ -137,18 +137,7 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
         now.longValue = Engine.position.value + offset
         if (!st.playing) {
             Engine.position.collect { raw -> now.longValue = raw + offset }
-        } else {
-            var base = now.longValue
-            var s0 = withFrameMillis { it }
-            while (true) {
-                withFrameMillis { f ->
-                    val eng = Engine.position.value + offset
-                    val est = base + (f - s0)
-                    if (kotlin.math.abs(eng - est) > 120L) { base = eng; s0 = f; now.longValue = eng }
-                    else now.longValue = est
-                }
-            }
-        }
+        } else runLyricClock(now, offset)
     }
     val l = lines.orEmpty()
     val i by remember(l) { derivedStateOf { if (l.isEmpty()) -1 else Lrc.indexAt(l, now.longValue).coerceAtLeast(0) } }

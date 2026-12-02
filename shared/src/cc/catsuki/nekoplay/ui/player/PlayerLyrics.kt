@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.runtime.withFrameMillis
 
 // ======================= 迷你播放条 =======================
 /** 取歌词并跟着后台插件处理（如翻译）的结果自动换新：先出原文，译文好了再刷上 */
@@ -324,18 +323,7 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
     val now = remember(line.t) { mutableLongStateOf(Engine.position.value + offset) }
     LaunchedEffect(line.t, active, offset) {
         now.longValue = Engine.position.value + offset
-        if (!active) return@LaunchedEffect
-        var base = now.longValue
-        var start = withFrameMillis { it }
-        while (true) {
-            withFrameMillis { f ->
-                val eng = Engine.position.value + offset
-                val est = base + (f - start)
-                if (kotlin.math.abs(eng - est) > 120L) { base = eng; start = f; now.longValue = eng }
-                else now.longValue = est
-            }
-            if (UiPref.lowMem) kotlinx.coroutines.delay(32)
-        }
+        if (active) runLyricClock(now, offset, UiPref.lowMem)
     }
     var lay by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     // 复用 Path，避免 120Hz 下每秒分配 120 个 Native Skia Path 对象

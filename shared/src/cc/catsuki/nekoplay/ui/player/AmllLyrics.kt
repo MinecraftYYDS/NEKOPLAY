@@ -304,18 +304,7 @@ import kotlinx.coroutines.launch
     val nowState = remember(line.t) { mutableLongStateOf(Engine.position.value + offset) }
     LaunchedEffect(line.t, active, offset) {
         nowState.longValue = Engine.position.value + offset
-        if (!active) return@LaunchedEffect
-        var base = nowState.longValue
-        var start = withFrameMillis { it }
-        while (true) {
-            withFrameMillis { f ->
-                val engineNow = Engine.position.value + offset
-                val est = base + (f - start)
-                if (kotlin.math.abs(engineNow - est) > 120L) { base = engineNow; start = f; nowState.longValue = engineNow }
-                else nowState.longValue = est
-            }
-            if (UiPref.lowMem) delay(32)
-        }
+        if (active) runLyricClock(nowState, offset, UiPref.lowMem)
     }
     val liftPx = with(LocalDensity.current) { (LyricPref.size * 0.065f).dp.toPx() }
     val dim = remember(p.k) { p.k.copy(alpha = 0.30f) }
