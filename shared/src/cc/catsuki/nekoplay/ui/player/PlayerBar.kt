@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.map
         // 中：控制 + 进度
         Column(Modifier.weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ScrubRateTag(-1)
                 val modeSb = rememberSkinButton("btn.mode", "transport", defaultBg = Color.Transparent, defaultFg = p.s)
                 Box(Modifier.size(36.dp).press { Engine.cycleMode(); nav.toast = listOf("列表循环", "单曲循环", "随机播放")[Engine.state.value.mode.ordinal] }.then(modeSb.modifier),
                     contentAlignment = Alignment.Center) {
@@ -112,11 +113,11 @@ import kotlinx.coroutines.flow.map
                 val nextSb = rememberSkinButton("btn.next", "transport", defaultBg = Color.Transparent, defaultFg = if (ScrubController.dir > 0) p.p else p.k)
                 Box(Modifier.size(36.dp).holdScrub(1, enabled = t != null) { Engine.next() }.then(nextSb.modifier),
                     contentAlignment = Alignment.Center) { NIcon(nextSb.iconSpec ?: NIcons.next, nextSb.iconSizeDp?.dp ?: 18.dp, nextSb.fg) }
-                if (ScrubController.dir != 0) T((if (ScrubController.dir > 0) " >> " else " << ") + "%.1f×".format(ScrubController.rate), 11, p.p, 700, mono = true)
                 Spacer(Modifier.width(14.dp))
                 val moreSb = rememberSkinButton("btn.more", "transport", defaultBg = Color.Transparent, defaultFg = p.s)
                 Box(Modifier.size(36.dp).press { if (t != null) trackActions(nav, t) }.then(moreSb.modifier), contentAlignment = Alignment.Center) { NIcon(moreSb.iconSpec ?: NIcons.more,
                     moreSb.iconSizeDp?.dp ?: 18.dp, moreSb.fg) }
+                ScrubRateTag(1)
             }
             Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PosText(p.p, Modifier.width(44.dp))
@@ -178,4 +179,18 @@ object Vol {
         drawRect(p.k, Offset(0f, y - h / 2), Size(size.width * v, h))
         val s = 10.dp.toPx(); drawRect(p.k, Offset((size.width * v - s / 2).coerceIn(0f, (size.width - s).coerceAtLeast(0f)), y - s / 2), Size(s, s))
     })
+}
+
+/**
+ * 长按快进 / 快退的倍速提示：挂在按钮行两端的零宽锚点上向外溢出，不占按钮行的宽度。
+ * 以前提示插在按钮中间，一出现整行重新居中，按住的按钮被挤到鼠标外面，长按随即被当成取消（插件仓库 #1）。
+ */
+@Composable private fun ScrubRateTag(dir: Int) {
+    val back = dir < 0
+    Box(Modifier.width(0.dp), contentAlignment = if (back) Alignment.CenterEnd else Alignment.CenterStart) {
+        if (ScrubController.dir == dir) {
+            T((if (back) "<< " else ">> ") + "%.1f×".format(ScrubController.rate), 11, c.p, 700, mono = true,
+                modifier = Modifier.wrapContentWidth(if (back) Alignment.End else Alignment.Start, unbounded = true).padding(horizontal = 10.dp))
+        }
+    }
 }
