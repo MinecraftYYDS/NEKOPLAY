@@ -49,10 +49,13 @@ internal class FitGroups {
     fun scale(group: String, min: Float): Float = PluginView.fitScale(ratios[group].orEmpty().values, min)
 }
 
+/** 每棵新树一个序号，同组字号按它重新登记（只在界面线程改） */
+private var treeSeq = 0L
+
 /** 窗口宿主用的入口：渲染 PluginOverlayRuntime 产出的一棵节点树（PluginOverlayHost 调用） */
 @Composable
 fun PluginOverlayTreeContent(spec: PluginExtV4.OverlaySpec, tree: JSONObject, hovered: Boolean, locked: Boolean, onAction: (String) -> Unit) {
-    val state = remember(tree) { OverlayTreeState(tree, rev = System.identityHashCode(tree).toLong()) }
+    val state = remember(tree) { OverlayTreeState(tree, rev = ++treeSeq) }
     PluginOverlayTree(state, spec.pid, hovered, locked, onAction, Modifier.fillMaxSize())
 }
 
