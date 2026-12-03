@@ -62,10 +62,12 @@ class JsSource(val file: File) {
     /** 头注释 @permissions 声明的权限（标准名，见 PluginPerms） */
     val permissions: Set<String> get() = PluginPerms.normalize(meta["permissions"]?.split(',') ?: emptyList())
     /**
-     * 实际声明（含 v1 旧脚本的隐含权限：音源插件或没写 @permissions 的默认可联网，且不限局域网）。
+     * 实际声明（v1 旧脚本仅保留向后兼容的 network 隐含权限，不再隐式赠送高风险 lan）。
      * API v2 起任何类型都必须显式声明 network / lan。
      */
-    val declared: Set<String> get() = permissions + (if (apiVersion >= 2) emptySet() else setOfNotNull(if (isSource || permissions.isEmpty()) "network" else null, "lan"))
+    val declared: Set<String> get() = permissions + (if (apiVersion >= 2) emptySet() else setOfNotNull(if (isSource || permissions.isEmpty()) "network" else null))
+    /** 是否为已弃用的旧版接口脚本（v1 / v2），用于界面提醒升级或清理 */
+    val legacyApi: Boolean get() = apiVersion < 3
     /** 用户授予的权限；老版本装的插件没有记录时按「声明的都授予」 */
     val granted: Set<String> get() = PluginPerms.granted(id) ?: declared
     /** 实际生效 = 声明 ∩ 授予；播放控制包含读取播放状态 */
@@ -251,6 +253,14 @@ class JsSource(val file: File) {
 
     // ---------------- 给脚本用的宿主接口 ----------------
     private val store by lazy { Plat.prefs("plugin_$id") }
+    /** 供原生设置页 / 浮窗数据绑定直接读写隔离存储（JSON 序列化值），不冷启动 QuickJS */
+    internal fun storeRaw(key: String): String? = store.getString(key, null)
+    internal fun writeStoreRaw(key: String, raw: String?) {
+        if (key.length > 200) throw SourceError("存储键太长（上限 200 字符）")
+        if (raw != null && raw.length > STORE_VALUE_MAX) throw SourceError("单个存储值太大（上限 ${STORE_VALUE_MAX shr 10}KB）")
+        store.edit().apply { if (raw == null) remove(key) else putString(key, raw) }.apply()
+        PluginExtV4.bumpStore()
+    }
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun installHost(q: QuickJs) {
@@ -263,13 +273,8 @@ class JsSource(val file: File) {
             function("aes") { args -> PluginNet.aes(JSONObject(args[0] as String)) }
             function("b64enc") { args -> Base64.encode((args[0] as String).encodeToByteArray()) }
             function("b64dec") { args -> Base64.decode(args[0] as String).decodeToString() }
-            function("get") { args -> store.getString(args[0] as String, null) }
-            function("set") { args ->
-                val k = args[0] as String; val v = args.getOrNull(1)?.toString()
-                if (k.length > 200) throw SourceError("存储键太长（上限 200 字符）")
-                if (v != null && v.length > STORE_VALUE_MAX) throw SourceError("单个存储值太大（上限 ${STORE_VALUE_MAX shr 10}KB）")
-                store.edit().apply { if (v == null) remove(k) else putString(k, v) }.apply(); null
-            }
+            function("get") { args -> storeRaw(args[0] as String) }
+            function("set") { args -> writeStoreRaw(args[0] as String, args.getOrNull(1)?.toString()); null }
             function("lang") { _ -> I18n.active }
             function("log") { args -> Debug.log("js:$id", 0, 0, "log", Debug.redact(args.joinToString(" "))); null }
         }

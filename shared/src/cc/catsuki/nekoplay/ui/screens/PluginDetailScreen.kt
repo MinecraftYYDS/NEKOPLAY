@@ -85,8 +85,7 @@ import kotlinx.coroutines.launch
                     if (inst.has("action")) LinkBtn("执行", 14) {
                         scope.launch {
                             runCatching { Plugins.runFeatureAction(id, Engine.state.value.current) }.onSuccess { r ->
-                                val op = r?.open
-                                if (op == "coverflow") nav.push(Page.CoverFlow) else if (op?.startsWith("plugin:") == true) nav.push(Page.PluginPage(op.removePrefix("plugin:")))
+                                r?.open?.takeIf { it.isNotEmpty() }?.let { openPluginTarget(nav, it) }
                                 r?.message?.let { nav.toast = it }
                             }.onFailure { nav.toast = "执行失败：${it.message}" }
                         }

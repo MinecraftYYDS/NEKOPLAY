@@ -176,6 +176,7 @@ import kotlinx.coroutines.withContext
        "adv" -> settingsAdvSection(nav, p, prefs, pctx, scope, mem, analysis) { analysis = it }
        "about" -> settingsAboutSection(nav, p, scope)
       }
+      if (sec != null) pluginSettingsSection(sec, p, nav)
     }
 }
 

@@ -20,13 +20,14 @@ import org.json.JSONObject
  * 具体功能写在插件里，新增功能不需要更新本体。能力只增不减，插件用 nk.host.has(名字) 判断宿主支不支持。
  */
 object PluginBridge {
-    const val API = 3
+    const val API = 4
     /** 本宿主支持的能力名（只增不减；新增能力时在这里登记，插件按名字探测） */
     val FEATURES = listOf(
         "player.read", "player.control", "library.read", "ui.toast", "ui.open", "ui.openUrl", "ui.refresh",
         "timer", "entries.nav", "entries.home", "actions.track", "events.track", "events.play", "events.like",
         "nodes.switch", "nodes.slider", "nodes.select", "nodes.input", "nodes.image", "nodes.item", "nodes.progress", "nodes.tracks",
         "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track", "meters.bar",
+        "overlay.window", "settings.section", "tray.menu", "commands", "ui.slots", "layout.tokens", "lyric.binding",
     )
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
@@ -153,6 +154,20 @@ object PluginBridge {
             function("hmac") { args -> Sha.hex(Sha.hmac(args[0] as String, bytesOf(args[1] as String, args.getOrNull(3) as? String), bytesOf(args[2] as String, args.getOrNull(3) as? String))) }
             function("timer") { args -> s.timerStart((args[0] as Number).toLong(), (args[1] as Number).toLong(), args[2] as Boolean); null }
             function("untimer") { args -> s.timerStop((args[0] as Number).toLong()); null }
+            function("overlay") { args ->
+                need(s, "overlay")
+                val op = args[0] as String
+                val oid = (args.getOrNull(1) as? String).orEmpty()
+                val arg = args.getOrNull(2)
+                PluginExtV4.handleOverlayOp(s.id, op, oid, arg)
+            }
+            function("cmd") { args ->
+                val cmd = args[0] as String
+                if (cmd.startsWith("player.")) need(s, "player.control")
+                if (cmd.startsWith("overlay.")) need(s, "overlay")
+                PluginExtV4.runBuiltinCommand(cmd, s.id)
+                null
+            }
         }
     }
 
@@ -184,10 +199,17 @@ object PluginBridge {
           globalThis.setTimeout = (fn, ms) => add(fn, ms, false); globalThis.setInterval = (fn, ms) => add(fn, ms, true);
           globalThis.clearTimeout = clr; globalThis.clearInterval = clr;
           nk.sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          nk.overlay = { show: (id) => __nk3.overlay('show', String(id), null), hide: (id) => __nk3.overlay('hide', String(id), null),
+            toggle: (id) => __nk3.overlay('toggle', String(id), null), lock: (id, v) => __nk3.overlay('lock', String(id), v == null ? null : !!v),
+            reset: (id) => __nk3.overlay('reset', String(id), null), state: (id) => JSON.parse(__nk3.overlay('state', String(id), null) || '{}') };
+          nk.command = { run: (id) => __nk3.cmd(String(id)) };
           globalThis.__contrib = () => { const s = globalThis.source || {};
             const arr = (v) => Array.isArray(v) ? v : [];
-            return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: (s.menu && typeof s.menu === 'object') ? s.menu : {},
-              meters: Array.isArray(s.meters) ? s.meters : [], presets: Array.isArray(s.presets) ? s.presets : [] }); };
+            const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+            return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: obj(s.menu),
+              meters: arr(s.meters), presets: arr(s.presets),
+              overlays: arr(s.overlays), settings: arr(s.settings), tray: arr(s.tray),
+              commands: arr(s.commands), slots: arr(s.slots), layoutTokens: obj(s.layoutTokens) }); };
         })();
     """.trimIndent()
 

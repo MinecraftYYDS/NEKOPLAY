@@ -32,7 +32,7 @@ class PluginApiV3Test {
         """.trimIndent()))
         try {
             val info = s.call("info") as JSONObject
-            assertEquals(3, info.getInt("api"))
+            assertEquals(PluginBridge.API, info.getInt("api"))
             assertTrue(info.getBoolean("timer")); assertFalse(info.getBoolean("nope"))
             assertEquals(PluginBridge.FEATURES.size, info.getInt("n"))
 

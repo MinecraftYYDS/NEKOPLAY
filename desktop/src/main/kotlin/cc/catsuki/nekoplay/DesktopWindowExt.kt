@@ -145,6 +145,13 @@ private fun TrayMenu(appIcon: androidx.compose.ui.graphics.painter.Painter, at: 
             if (DeskLyric.on && DeskLyric.locked) add("解锁桌面歌词" to { DeskLyric.locked = false; DeskLyric.save() })
             add("" to null)
         }
+        val pluginTray = PluginExtV4.trayItems().filter {
+            PluginBindings.evalBool(it.visibleWhen, PluginBindings.Ctx(pid = it.pid, playing = playing))
+        }
+        if (pluginTray.isNotEmpty()) {
+            pluginTray.forEach { t -> add(t.title to { dispatchPluginExtAction(t.pid, t.action, Keys.nav) }) }
+            add("" to null)
+        }
         add("退出" to quit)
     }
     val w = 180; val h = items.sumOf { if (it.second == null) 9 else 36 } + 8

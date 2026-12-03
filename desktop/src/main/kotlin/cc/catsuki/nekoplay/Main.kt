@@ -109,6 +109,7 @@ fun main() {
         if (UiPref.tray && trayOk) NekoTrayHost(appIcon, show, quit)
         val close = { if (UiPref.tray && trayOk) { visible = false; if (UiPref.lowMem) Thread { Thread.sleep(1500); System.gc(); WinMem.trim() }.apply { isDaemon = true }.start() } else quit() }
         if (DeskLyric.on && Features.on("desk")) DeskLyricWindow(appIcon)
+        PluginOverlayWindows(appIcon)
         remember { MeterBar.load() }
         if (MeterBar.visible && Plugins.enabledMeters.isNotEmpty()) MeterBarWindow(appIcon)
         val macNativeRound = remember { UiPref.isMac && UiPref.round }

@@ -375,7 +375,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                 if (ct != null) CommentsBody(ct) { nav.comments = null }
                 else {
                     val anchorTop = if (coverY < 0) 24.dp else with(dens) { (coverY - rightY).toDp() - 12.dp }.coerceAtLeast(0.dp)
-                    val visibleTop = if (Plat.isDesktop) minOf(anchorTop, 90.dp) else anchorTop
+                    val visibleTop = if (Plat.isDesktop) minOf(anchorTop, PluginExtV4.layoutTokenFloat("player.lyrics.topMinDp", 90f, 0f, 320f).dp) else anchorTop
                     Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(rightTarget).skinNode("player.lyrics")
                         .padding(top = visibleTop, end = 24.dp)) { Lyrics(t, showTr, extraAbove = anchorTop - visibleTop) }
                 }

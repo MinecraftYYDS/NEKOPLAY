@@ -40,7 +40,8 @@ class PluginEngineTest {
         // @id unittest
         // @name 测试插件
         // @version 1.0.0
-        // @api 1
+        // @api 4
+        // @permissions network, lan, storage
         nk.register({
           async echo(x) { const r = await nk.http({ url: '$base/echo', form: { a: x } }); return { status: r.status, json: r.json(), cookies: r.cookies() }; },
           async slow() { return (await nk.http('$base/slow')).json(); },

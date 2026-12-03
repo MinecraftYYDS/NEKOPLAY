@@ -19,6 +19,7 @@ fun openPluginTarget(nav: Nav, target: String) {
     when {
         target.startsWith("plugin:") -> target.removePrefix("plugin:").let { nav.player = false; nav.push(Page.PluginPage(it.substringBefore('/'), it.substringAfter('/', ""))) }
         target == "plugins" -> { nav.player = false; nav.push(Page.PluginMgr) }
+        target.startsWith("settings:") -> { nav.player = false; nav.push(Page.SetSub(target.removePrefix("settings:"))) }
         target == "settings" -> { nav.player = false; nav.push(Page.Settings) }
         target == "coverflow" -> { nav.player = false; nav.push(Page.CoverFlow) }
         target == "player" -> if (Engine.state.value.current != null) nav.player = true

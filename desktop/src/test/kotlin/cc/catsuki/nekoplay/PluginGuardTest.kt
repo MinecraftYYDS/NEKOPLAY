@@ -81,10 +81,10 @@ class PluginGuardTest {
             // v2 声明了 network + lan：放行
             val lan = Plugins.importAll(plugin("_g_lan", 2, "source", "network, lan")).also { ids += it.id }
             assertEquals(200, (lan.call("get", url) as Number).toInt())
-            // v1 旧脚本：保持兼容
+            // v1 旧脚本：仅保留公网 network 兼容，不再隐式授予高风险 lan
             val v1 = Plugins.importAll(plugin("_g_v1", 1, "source", null)).also { ids += it.id }
-            assertTrue(v1.canNetwork && v1.canLan)
-            assertEquals(200, (v1.call("get", url) as Number).toInt())
+            assertTrue(v1.canNetwork && !v1.canLan)
+            assertTrue(runCatching { v1.call("get", url) }.exceptionOrNull()?.message?.contains("lan") == true)
         } finally {
             ids.forEach { Plugins.delete(it) }; server.shutdown()
         }

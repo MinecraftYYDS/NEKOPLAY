@@ -228,6 +228,7 @@ object Plugins {
         PluginPerms.forget(id); prefs.edit().remove("origin_$id").apply()
         list.value = list.value.filter { it.id != id }
         off = off - id; prefs.edit().putStringSet("off", off).apply()
+        PluginExtV4.purgeOrphanPrefs()
         bump()
         if (wasSource) scheduleRefresh()
     }
