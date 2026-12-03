@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -105,11 +104,11 @@ object PluginOverlayRuntime {
             JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
         } ?: JSONObject.NULL
         val hasTr = lines.any { !it.tr.isNullOrBlank() }
-        val instrumental = isInstrumental(lines, idx, snap.posMs)
+        val instrumental = PluginView.isIdle(lines, idx, snap.posMs)
         val fallbackText = snap.track?.let { t ->
             if (t.artist.isNotBlank()) "${t.title} - ${t.artist}" else t.title
         }.orEmpty().ifEmpty { "NEKOPLAY" }
-        val settingsObj = readSettingsJson(spec.pid)
+        val settingsObj = PluginExtV4.settingValues(spec.pid)
         return JSONObject()
             .put("reason", reason)
             .put("w", snap.widthDp)
@@ -128,27 +127,6 @@ object PluginOverlayRuntime {
             .put("instrumental", instrumental)
             .put("settings", settingsObj)
             .put("fallback", fallbackText)
-    }
-
-    private fun isInstrumental(lines: List<LyricLine>, idx: Int, posMs: Long): Boolean {
-        if (lines.isEmpty()) return true
-        if (idx < 0) return true
-        val cur = lines.getOrNull(idx) ?: return true
-        if (cur.text.isBlank()) return true
-        val next = lines.getOrNull(idx + 1)
-        if (next != null && next.t - cur.t >= 8000L && posMs > cur.t + 4000L && posMs < next.t) return true
-        return false
-    }
-
-    private fun readSettingsJson(pid: String): JSONObject {
-        val out = JSONObject()
-        val src = Plugins.get(pid) ?: return out
-        for (st in PluginExtV4.settingsOf(src)) {
-            val raw = src.storeRaw(st.key) ?: st.defaultRaw ?: continue
-            val parsed = runCatching { JSONArray("[$raw]").opt(0) }.getOrNull()
-            if (parsed != null && parsed != JSONObject.NULL) out.put(st.key, parsed)
-        }
-        return out
     }
 
     /** 获取或创建指定浮窗的运行会话 */

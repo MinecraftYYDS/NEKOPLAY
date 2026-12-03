@@ -89,7 +89,8 @@ private fun rememberOverlayTreeState(spec: PluginExtV4.OverlaySpec, widthDp: Int
     val lines by rememberLyricLines(track?.id)
     val l = lines ?: emptyList()
     val offset = track?.let { LyricOffset.of(it.id) } ?: 0L
-    val curIdx = remember(l, pos, offset) { if (l.isEmpty()) -1 else Lrc.indexAt(l, pos + offset) }
+    // 第一句开始之前 index = -1（5.2），和渲染器一致
+    val curIdx = remember(l, pos, offset) { if (l.isEmpty() || pos + offset < l[0].t) -1 else Lrc.indexAt(l, pos + offset) }
     val theme = remember(p.dark, p.p) { PluginOverlayRuntime.ThemeInfo(p.dark, colorToHex6(p.p)) }
     val snap = PluginOverlayRuntime.Snapshot(widthDp, heightDp, st.playing, track, l, curIdx, pos + offset, theme)
 
@@ -100,7 +101,9 @@ private fun rememberOverlayTreeState(spec: PluginExtV4.OverlaySpec, widthDp: Int
     LaunchedEffect(spec.fullKey) { session.trigger("init", snap) }
     LaunchedEffect(track?.id, l.size) { session.trigger("track", snap) }
     LaunchedEffect(curIdx) { session.trigger("line", snap) }
-    LaunchedEffect(PluginExtV4.storeRev) { session.trigger("settings", snap) }
+    // 只在本插件的设置值变了才重算：别的插件（或 layout 自己）写存储不触发
+    val settingsKey = remember(spec.pid, PluginExtV4.storeRev) { PluginExtV4.settingValues(spec.pid).toString() }
+    LaunchedEffect(settingsKey) { session.trigger("settings", snap) }
     LaunchedEffect(st.playing) { session.trigger("play", snap) }
     LaunchedEffect(theme) { session.trigger("theme", snap) }
     LaunchedEffect(widthDp, heightDp) { session.triggerResize(snap) }

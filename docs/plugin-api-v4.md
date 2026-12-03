@@ -110,9 +110,9 @@ nk.registerFeature({
 
 ---
 
-## 5. 画面插件扩展（定稿，实现中）
+## 5. 画面插件扩展（定稿）
 
-> 状态：接口已定稿。节点渲染与设置项（`view.*`、`settings.*`）已实现；`overlay.surface`、`overlay.layoutFn` 实现中。能力名在对应实现合入后才会出现在 `nk.host.has()` 里（见 5.9）。
+> 状态：已实现。`overlay.surface`、`overlay.layoutFn`、`view.*`、`settings.*` 都可以用 `nk.host.has()` 探测（见 5.9）。
 > 来源：PR #15 的画面接口设计稿与 v4 合并后的结果。讨论结论：**低频的结构计算交给 JS，逐帧的渲染、扫色、显隐交给本体。**
 > 目标：新的桌面歌词样式、布局、配色、设置项只写插件，不改本体。
 
@@ -167,11 +167,12 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
   theme: { dark, accent },     // accent 为 '#RRGGBB'；节点颜色也可以直接写 '$accent' 等主题变量（5.4）
   playing,
   track,                       // { id, title, artist, album }，没有在播时为 null
-  index, total,                // 当前句 0 起的序号、总句数；没有歌词时 index = -1, total = 0
+  index, total,                // 当前句 0 起的序号、总句数；第一句开始之前 index = -1（line 为 null），没有歌词时 index = -1, total = 0
   line, prev, next,            // 当前句 / 上一句 / 下一句：{ text, tr, roma, t, endT, hasWords }，没有时为 null
                                //   缺项：tr / roma 为 ''，hasWords 为 false；t / endT 单位 ms
   hasTranslation,              // 整首歌是否有译文（个别行缺译时也为 true，用来保持双语布局高度不跳）
-  instrumental,                // 当前是否处于前奏 / 间奏 / 纯音乐空白期
+  instrumental,                // 是否没有在唱：没有歌词、第一句之前、空行、逐字已唱完，
+                               //   或无逐字时到下一句 ≥ 8 秒且当前句已过 4 秒；与 live: 'interlude' 同一判定
   settings: { ... },           // 5.7 里声明的设置项的当前值（已校验）
   fallback,                    // 没有歌词时本体建议显示的文字，如「歌名 - 歌手」
 }

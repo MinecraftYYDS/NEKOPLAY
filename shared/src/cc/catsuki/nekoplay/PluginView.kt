@@ -110,16 +110,23 @@ object PluginView {
     }
 
     /**
-     * 间奏倒计时（5.6 live: interlude）：返回要显示的点数，不在间奏时返回 0。
-     * 间奏 = 第一句之前，或当前句是空行，或当前句的逐字已唱完；只在下一句开始前 max 秒内显示。
+     * 此刻是否没有在唱（ctx.instrumental 与 live: 'interlude' 共用，5.2 / 5.6）：
+     * 没有歌词、第一句之前、当前句是空行、当前句逐字已唱完；
+     * 没有逐字的普通歌词，到下一句间隔 ≥ 8 秒且当前句已过 4 秒也算。
      */
+    fun isIdle(lines: List<LyricLine>, curIdx: Int, posMs: Long): Boolean {
+        if (lines.isEmpty() || curIdx < 0 || posMs < lines[0].t) return true
+        val cur = lines.getOrNull(curIdx) ?: return true
+        if (cur.text.isBlank()) return true
+        if (!cur.words.isNullOrEmpty()) return posMs >= lineEnd(lines, curIdx)
+        val next = lines.getOrNull(curIdx + 1) ?: return false
+        return next.t - cur.t >= 8000L && posMs > cur.t + 4000L && posMs < next.t
+    }
+
+    /** 间奏倒计时（5.6 live: interlude）：不在唱时，只在下一句开始前 max 秒内显示点数，否则返回 0 */
     fun interludeDots(lines: List<LyricLine>, curIdx: Int, posMs: Long, max: Int = 3): Int {
-        if (lines.isEmpty() || max <= 0) return 0
-        val beforeFirst = posMs < lines[0].t
-        val nextT = if (beforeFirst) lines[0].t else lines.getOrNull(curIdx + 1)?.t ?: return 0
-        val idle = beforeFirst || lines.getOrNull(curIdx)?.text.isNullOrBlank() ||
-            (lines.getOrNull(curIdx)?.words?.isNotEmpty() == true && posMs >= lineEnd(lines, curIdx))
-        if (!idle) return 0
+        if (lines.isEmpty() || max <= 0 || !isIdle(lines, curIdx, posMs)) return 0
+        val nextT = if (posMs < lines[0].t) lines[0].t else lines.getOrNull(curIdx + 1)?.t ?: return 0
         val left = nextT - posMs
         if (left <= 0 || left > max * 1000L) return 0
         return ceil(left / 1000.0).toInt().coerceIn(1, max)

@@ -76,6 +76,19 @@ class PluginViewTest {
         assertEquals("1:05", PluginView.formatPosition(65_400))
     }
 
+    @Test fun idleMatchesInstrumentalRules() {
+        assertTrue(PluginView.isIdle(emptyList(), -1, 0), "没有歌词")
+        assertTrue(PluginView.isIdle(lines, -1, 500), "第一句之前")
+        assertFalse(PluginView.isIdle(lines, 1, 3_200), "逐字正在唱")
+        assertTrue(PluginView.isIdle(lines, 1, 4_500), "逐字已唱完")
+        assertTrue(PluginView.isIdle(lines, 2, 10_000), "空行")
+        // 没有逐字：到下一句 ≥ 8 秒且已过 4 秒才算
+        val plain = listOf(LyricLine(0, "前奏后第一句", null), LyricLine(10_000, "第二句", null))
+        assertFalse(PluginView.isIdle(plain, 0, 3_000))
+        assertTrue(PluginView.isIdle(plain, 0, 5_000))
+        assertFalse(PluginView.isIdle(lines, 0, 2_500), "间隔不足 8 秒")
+    }
+
     @Test fun fitScaleTakesGroupMinimumWithinBounds() {
         assertEquals(0.9f, PluginView.fitScale(listOf(1f, 0.9f), 0.8f))
         assertEquals(0.8f, PluginView.fitScale(listOf(0.5f, 1f), 0.8f))
