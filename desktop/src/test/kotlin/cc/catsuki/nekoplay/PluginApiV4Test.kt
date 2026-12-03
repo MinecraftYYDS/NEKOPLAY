@@ -118,6 +118,7 @@ class PluginApiV4Test {
         assertTrue("overlay.layoutFn" in PluginBridge.FEATURES)
         assertTrue(PluginPerms.ALL.any { it.id == "hotkeys" })
         assertTrue("overlay.window" in PluginBridge.FEATURES)
+        assertTrue(listOf("view.style", "view.fit", "view.sweep", "settings.color").all { it in PluginBridge.FEATURES })
     }
 
     @Test fun onlyApiV1IsMarkedLegacy() {
@@ -126,8 +127,12 @@ class PluginApiV4Test {
         fun src(api: Int) = JsSource(java.io.File(dir, "p$api.js").apply {
             writeText("// @id _legacy_$api\n// @name p$api\n// @type feature\n// @api $api\n// @permissions storage\nnk.registerFeature({});")
         })
-        assertTrue(src(1).legacyApi)
-        assertFalse(src(2).legacyApi)
-        assertFalse(src(4).legacyApi)
+        try {
+            assertTrue(src(1).legacyApi)
+            assertFalse(src(2).legacyApi)
+            assertFalse(src(4).legacyApi)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

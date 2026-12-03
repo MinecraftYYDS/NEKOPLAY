@@ -40,7 +40,8 @@ object PluginExtV4 {
         val pid: String, val section: String, val key: String, val type: String,
         val title: String, val desc: String, val defaultRaw: String?,
         val min: Float = 0f, val max: Float = 100f, val step: Float = 1f,
-        val options: List<String> = emptyList(), val action: String = "", val visibleWhen: String = "",
+        val options: List<PluginView.Opt> = emptyList(), val action: String = "", val visibleWhen: String = "",
+        val whenCond: JSONObject? = null, val count: Int = 5, val maxLength: Int = 200,
     )
 
     data class TraySpec(val pid: String, val id: String, val title: String, val action: String, val visibleWhen: String = "")
@@ -126,13 +127,39 @@ object PluginExtV4 {
     fun settingsOf(s: JsSource): List<SettingSpec> = s.contrib.optJSONArray("settings").objs().mapNotNull { o ->
         val key = o.optString("key").ifEmpty { o.optString("id") }.ifEmpty { return@mapNotNull null }
         val defVal = o.opt("default")?.takeIf { it != JSONObject.NULL }?.let { if (it is String) JSONObject.quote(it) else it.toString() }
-        val opts = o.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
         SettingSpec(
             s.id, o.optString("section").lowercase().ifEmpty { "adv" }, key, o.optString("type").lowercase().ifEmpty { "switch" },
             o.optString("title").ifEmpty { key }, o.optString("desc"), defVal,
             o.optDouble("min", 0.0).toFloat(), o.optDouble("max", 100.0).toFloat(),
-            o.optDouble("step", 1.0).toFloat().coerceAtLeast(0.01f), opts, o.optString("action"), o.optString("visibleWhen"),
+            o.optDouble("step", 1.0).toFloat().coerceAtLeast(0.01f), PluginView.parseOptions(o.optJSONArray("options")),
+            o.optString("action"), o.optString("visibleWhen"), o.optJSONObject("when"),
+            o.optInt("count", 5).coerceIn(2, 6), o.optInt("maxLength", 200).coerceIn(1, 200),
         )
+    }
+
+    /** 插件声明的全部设置项的当前值（已校验，缺省用 default），供 layout(ctx) 的 ctx.settings 使用 */
+    fun settingValues(pid: String): JSONObject {
+        val s = Plugins.get(pid) ?: return JSONObject()
+        val out = JSONObject()
+        for (sp in settingsOf(s)) out.put(sp.key, settingValue(sp))
+        return out
+    }
+
+    fun settingValue(sp: SettingSpec): Any {
+        val def = sp.defaultRaw?.let { runCatching { JSONArray("[$it]").opt(0) }.getOrNull() }
+        return when (sp.type) {
+            "switch" -> readStoreBool(sp.pid, sp.key, def == true)
+            "slider" -> readStoreFloat(sp.pid, sp.key, (def as? Number)?.toFloat() ?: sp.min).coerceIn(sp.min, sp.max).toDouble()
+            "select" -> {
+                val cur = readStoreString(sp.pid, sp.key, def?.toString().orEmpty())
+                (sp.options.firstOrNull { it.key == cur } ?: sp.options.firstOrNull { it.key == def?.toString() } ?: sp.options.firstOrNull())?.value ?: ""
+            }
+            "color" -> readStoreString(sp.pid, sp.key, "").takeIf { PluginView.parseRgba(it) != null }
+                ?: (def as? String)?.takeIf { PluginView.parseRgba(it) != null } ?: "#FFFFFFFF"
+            "colors" -> JSONArray(PluginView.parseColors(readStoreString(sp.pid, sp.key, "").ifEmpty { (def as? JSONArray)?.toString() }, sp.count))
+            "text" -> readStoreString(sp.pid, sp.key, def?.toString().orEmpty()).take(sp.maxLength)
+            else -> JSONObject.NULL
+        }
     }
 
     fun trayOf(s: JsSource): List<TraySpec> = if (!s.allowed("tray")) emptyList() else s.contrib.optJSONArray("tray").objs().mapNotNull { o ->

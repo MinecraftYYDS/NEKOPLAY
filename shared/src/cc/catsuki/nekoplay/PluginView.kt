@@ -1,0 +1,161 @@
+package cc.catsuki.nekoplay
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.ceil
+
+/**
+ * 画面插件节点的纯逻辑部分（不依赖界面，规范见 docs/plugin-api-v4.md 第 5 节）：
+ * 颜色解析、lyricLine 别名展开、扫色进度、间奏倒计时、同组自适应字号、设置项条件与取值。
+ */
+object PluginView {
+    /** 主题变量名（5.4），由界面层换成当前皮肤的颜色 */
+    val THEME_TOKENS = setOf("\$accent", "\$k", "\$s", "\$l1", "\$l2", "\$l3", "\$bg", "\$sheet", "\$bad")
+
+    /** '#RRGGBB' / '#RRGGBBAA' → ARGB；不合法返回 null */
+    fun parseRgba(raw: String?): Long? {
+        val h = raw?.trim()?.removePrefix("#") ?: return null
+        if (h.any { it !in "0123456789abcdefABCDEF" }) return null
+        val v = h.toLongOrNull(16) ?: return null
+        return when (h.length) {
+            6 -> 0xFF000000L or v
+            8 -> ((v and 0xFF) shl 24) or (v shr 8)
+            else -> null
+        }
+    }
+
+    /** 颜色值是否合法：主题变量或 6 / 8 位十六进制 */
+    fun isColor(raw: String?): Boolean = raw != null && (raw.trim() in THEME_TOKENS || parseRgba(raw) != null)
+
+    /** 填充：单色或渐变（5.4）。colors 里是原始颜色字符串（十六进制或主题变量） */
+    data class Fill(val colors: List<String>, val horizontal: Boolean = false)
+
+    fun parseFill(v: Any?): Fill? = when (v) {
+        is String -> if (isColor(v)) Fill(listOf(v.trim())) else null
+        is JSONObject -> {
+            val arr = v.optJSONArray("colors")
+            val cs = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optString(it)?.takeIf(::isColor) }.take(5)
+            if (cs.isEmpty()) null else Fill(cs, v.optString("gradient") == "horizontal")
+        }
+        else -> null
+    }
+
+    /**
+     * 把 v4 首版的 lyricLine 节点展开成等价的 text 节点（5.3 对照表）。
+     * 返回 null 表示该槽位没有文字（宿主留一点高度占位）。
+     */
+    fun expandLyricLine(node: JSONObject, lines: List<LyricLine>, curIdx: Int, fallbackTitle: String): JSONObject? {
+        val bind = node.optString("bind", "\$lyric.current")
+        val idx = when (bind) {
+            "\$lyric.next" -> curIdx + 1
+            "\$lyric.slot(even)" -> PluginBindings.lyricSlotIndex(curIdx, lines.size, 0) ?: -1
+            "\$lyric.slot(odd)" -> PluginBindings.lyricSlotIndex(curIdx, lines.size, 1) ?: -1
+            else -> curIdx
+        }
+        val translation = bind == "\$lyric.translation"
+        val text = when {
+            translation -> lines.getOrNull(curIdx)?.tr.orEmpty()
+            else -> lines.getOrNull(idx)?.text.orEmpty()
+        }.ifEmpty { if (bind == "\$lyric.current" && lines.isEmpty()) fallbackTitle else "" }
+        if (text.isEmpty()) return null
+        val size = node.optDouble("size", 28.0)
+        val out = JSONObject()
+            .put("type", "text").put("text", text).put("align", node.optString("align", "center"))
+            .put("font", JSONObject().put("size", size).put("weight", if (node.optBoolean("bold", true)) 800 else 500))
+            .put("fill", legacyColor(node.optString("color"), "#FFFFFF"))
+        if (node.has("visibleWhen")) out.put("visibleWhen", node.optString("visibleWhen"))
+        if (node.optBoolean("stroke", true)) {
+            out.put("stroke", JSONObject().put("color", legacyColor(node.optString("strokeColor"), "#000000CC")).put("width", size * 0.24))
+        }
+        if (!translation && node.optBoolean("karaoke", true) && idx >= 0) {
+            out.put("sweep", JSONObject().put("line", idx).put("fill", legacyColor(node.optString("activeColor"), "\$accent"))
+                .put("mode", if (node.optBoolean("karaokeWordsOnly", false)) "words" else "auto"))
+        }
+        return out
+    }
+
+    /** lyricLine 的颜色是 v4 首版的 #AARRGGBB 写法，转成规范的 #RRGGBBAA */
+    private fun legacyColor(raw: String, def: String): String {
+        val h = raw.trim().removePrefix("#")
+        return when {
+            h.length == 8 && parseRgba(raw) != null -> "#" + h.substring(2) + h.substring(0, 2)
+            isColor(raw) -> raw.trim()
+            else -> def
+        }
+    }
+
+    /**
+     * 第 [line] 句此刻的扫色进度（5.6）：在当前句之前为 1，之后为 0，当前句按时间轴。
+     * mode：auto 有逐字按逐字，没有按整句匀速；words 只按逐字，没有逐字时整句点亮；line 整句匀速。
+     */
+    fun sweepProgress(lines: List<LyricLine>, line: Int, curIdx: Int, posMs: Long, mode: String = "auto"): Float {
+        if (line < 0 || line >= lines.size || curIdx < 0) return 0f
+        if (line < curIdx) return 1f
+        if (line > curIdx) return 0f
+        val l = lines[line]
+        val nextT = lines.getOrNull(line + 1)?.t ?: (l.t + 4000L)
+        val hasWords = !l.words.isNullOrEmpty()
+        return when {
+            mode == "line" || (mode == "auto" && !hasWords) -> ((posMs - l.t).toFloat() / (nextT - l.t).coerceAtLeast(300L)).coerceIn(0f, 1f)
+            !hasWords -> 1f
+            else -> PluginBindings.wordProgress(l, posMs, nextT, true)
+        }
+    }
+
+    /** 当前句结束时间：有逐字取最后一个字的结束，否则取下一句开始 */
+    fun lineEnd(lines: List<LyricLine>, i: Int): Long {
+        val l = lines.getOrNull(i) ?: return 0L
+        val w = l.words?.lastOrNull()
+        return w?.let { it.t + it.d } ?: (lines.getOrNull(i + 1)?.t ?: (l.t + 4000L))
+    }
+
+    /**
+     * 间奏倒计时（5.6 live: interlude）：返回要显示的点数，不在间奏时返回 0。
+     * 间奏 = 第一句之前，或当前句是空行，或当前句的逐字已唱完；只在下一句开始前 max 秒内显示。
+     */
+    fun interludeDots(lines: List<LyricLine>, curIdx: Int, posMs: Long, max: Int = 3): Int {
+        if (lines.isEmpty() || max <= 0) return 0
+        val beforeFirst = posMs < lines[0].t
+        val nextT = if (beforeFirst) lines[0].t else lines.getOrNull(curIdx + 1)?.t ?: return 0
+        val idle = beforeFirst || lines.getOrNull(curIdx)?.text.isNullOrBlank() ||
+            (lines.getOrNull(curIdx)?.words?.isNotEmpty() == true && posMs >= lineEnd(lines, curIdx))
+        if (!idle) return 0
+        val left = nextT - posMs
+        if (left <= 0 || left > max * 1000L) return 0
+        return ceil(left / 1000.0).toInt().coerceIn(1, max)
+    }
+
+    fun formatPosition(posMs: Long): String {
+        val s = (posMs.coerceAtLeast(0L) / 1000L)
+        return "%d:%02d".format(s / 60, s % 60)
+    }
+
+    /** 同组字号（5.5）：各节点「放得下需要的比例」取最小值，不超过 1，不小于 min */
+    fun fitScale(ratios: Collection<Float>, min: Float): Float =
+        (ratios.minOrNull() ?: 1f).coerceAtMost(1f).coerceAtLeast(min.coerceIn(0.1f, 1f))
+
+    // ---------- 设置项（5.7） ----------
+
+    /** select 的选项：value 是存储值（字符串或数字的原始 JSON 文本），label 是显示文字 */
+    data class Opt(val value: Any, val label: String) { val key: String get() = value.toString() }
+
+    fun parseOptions(arr: JSONArray?): List<Opt> = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+        when (val o = arr?.opt(i)) {
+            is JSONObject -> o.opt("value")?.takeIf { it is String || it is Number }?.let { v -> Opt(v, o.optString("label").ifEmpty { v.toString() }) }
+            is String -> Opt(o, o)
+            is Number -> Opt(o, o.toString())
+            else -> null
+        }
+    }
+
+    /** when: { key: value }，所有键的当前值都等于给定值才显示 */
+    fun whenMatches(cond: JSONObject?, read: (String) -> String?): Boolean {
+        if (cond == null) return true
+        return cond.keys().asSequence().all { k -> read(k) == cond.opt(k)?.toString() }
+    }
+
+    /** colors 设置项存的 JSON 数组：只保留合法颜色，数量不超过 count */
+    fun parseColors(raw: String?, count: Int): List<String> = runCatching { JSONArray(raw ?: "[]") }.getOrDefault(JSONArray()).let { a ->
+        (0 until a.length()).mapNotNull { a.optString(it).takeIf { c -> parseRgba(c) != null } }.take(count.coerceIn(2, 6))
+    }
+}

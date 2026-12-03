@@ -112,7 +112,7 @@ nk.registerFeature({
 
 ## 5. 画面插件扩展（定稿，实现中）
 
-> 状态：接口已定稿，正在实现，能力名在对应实现合入后才会出现在 `nk.host.has()` 里（见 5.9）。
+> 状态：接口已定稿。节点渲染与设置项（`view.*`、`settings.*`）已实现；`overlay.surface`、`overlay.layoutFn` 实现中。能力名在对应实现合入后才会出现在 `nk.host.has()` 里（见 5.9）。
 > 来源：PR #15 的画面接口设计稿与 v4 合并后的结果。讨论结论：**低频的结构计算交给 JS，逐帧的渲染、扫色、显隐交给本体。**
 > 目标：新的桌面歌词样式、布局、配色、设置项只写插件，不改本体。
 
@@ -215,7 +215,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 ### 5.4 样式值
 
 - **颜色**：`'#RRGGBB'`、带透明度的 `'#RRGGBBAA'`（与仪表插件、CSS 一致）、主题变量 `$accent` `$k` `$s` `$l1` `$l2` `$l3` `$bg` `$sheet` `$bad`（与仪表插件相同，跟随皮肤和深浅色）。
-  > 注意：v4 首版的浮窗实现按 `#AARRGGBB` 解析 8 位颜色，渲染器升级时改为 `#RRGGBBAA`。在那之前，带透明度的颜色请用 6 位颜色加 `alpha`。
+  > 注意：v4 首版的浮窗实现按 `#AARRGGBB` 解析 8 位颜色，从 `view.style` 起改为 `#RRGGBBAA`。`lyricLine` 节点里的旧写法颜色由本体自动转换；其他节点如果用了旧写法，请改成 `#RRGGBBAA`。
 - **`fill`**：颜色，或渐变 `{ gradient: 'vertical' | 'horizontal', colors: [c1, c2, ...] }`（2–5 个颜色，均匀分布）。
 - **`stroke`**：`{ color, width }`，width 单位 dp。
 - **`shadow`**：`{ color, dx, dy, blur }`，单位 dp。
