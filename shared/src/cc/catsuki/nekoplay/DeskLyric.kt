@@ -9,12 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -161,6 +160,12 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
     val main = remember(DeskLyric.size, DeskLyric.bold, Typo.family, tAlign) {
         TextStyle(fontSize = DeskLyric.size.sp, fontWeight = FontWeight(if (DeskLyric.bold) 800 else 500), fontFamily = Typo.family, textAlign = tAlign)
     }
+    val mainStrokePx = DeskLyric.size * .28f
+    // Alpha layers are bounded by layout, but glyph ink can extend beyond its advance width.
+    val inkInset = with(LocalDensity.current) {
+        val strokeRadius = if (DeskLyric.stroke) mainStrokePx / 2 else 0f
+        (main.fontSize.toPx() * .2f + strokeRadius).toDp()
+    }
     // 和 App 一样的风格：悬停时出现底板和控制条；锁定后悬停满 3 秒弹出解锁按钮
     Box(Modifier.fillMaxSize().padding(6.dp)
         .drawBehind {
@@ -209,11 +214,10 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                     androidx.compose.animation.fadeOut(Motion.quick())
             }, contentAlignment = contentAlign, label = "dl") { tx ->
                 var lay by remember { mutableStateOf<TextLayoutResult?>(null) }
-                Box(contentAlignment = Alignment.Center) {
-                    if (DeskLyric.stroke) BasicText(tx, style = main.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .28f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.padding(horizontal = inkInset), contentAlignment = Alignment.Center) {
+                    if (DeskLyric.stroke) BasicText(tx, style = main.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(mainStrokePx, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(tx, style = main.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = { lay = it })
                     BasicText(tx, style = main.copy(color = accent), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.drawWithContent {
-                        val lr = lay ?: return@drawWithContent
                         val f = when {
                             tx != text || !DeskLyric.karaoke -> 1f
                             cur == null -> 0f
@@ -230,8 +234,15 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                                 ((nt - cur.t).toFloat() / (next - cur.t).coerceAtLeast(300)).coerceIn(0f, 1f)
                             }
                         }
+                        if (f <= 0f) return@drawWithContent
+                        if (f >= 1f) {
+                            drawContent()
+                            return@drawWithContent
+                        }
+                        val lr = lay ?: return@drawWithContent
                         val left = lr.getLineLeft(0); val w = lr.getLineRight(0) - left
-                        clipRect(right = left + w * f) { this@drawWithContent.drawContent() }
+                        // Only the moving edge should cut the highlight; keep the first glyph's overhang.
+                        clipRect(left = -inkInset.roundToPx().toFloat(), right = left + w * f) { this@drawWithContent.drawContent() }
                     })
                 }
             }
@@ -241,7 +252,8 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                 }
                 val showSub = sub.isNotEmpty()
                 val subText = if (showSub) sub else " "
-                Box(Modifier.padding(top = 2.dp).graphicsLayer { alpha = if (showSub) DeskLyric.textAlpha else 0f }, contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(top = 2.dp).graphicsLayer { alpha = if (showSub) DeskLyric.textAlpha else 0f }
+                    .padding(horizontal = inkInset), contentAlignment = Alignment.Center) {
                     if (DeskLyric.stroke && showSub) BasicText(subText, style = st2.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .16f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(subText, style = st2.copy(color = Color.White.copy(alpha = .9f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
