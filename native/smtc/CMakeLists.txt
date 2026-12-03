@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.21)
+project(neko_smtc LANGUAGES CXX)
+
+if(NOT WIN32 OR NOT MSVC)
+    message(FATAL_ERROR "neko_smtc requires MSVC and the Windows 10/11 SDK with C++/WinRT")
+endif()
+
+add_library(neko_smtc SHARED neko_smtc.cpp neko_smtc.def)
+target_compile_features(neko_smtc PRIVATE cxx_std_20)
+target_compile_definitions(neko_smtc PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_compile_options(neko_smtc PRIVATE /W4 /permissive- /EHsc)
+target_link_libraries(neko_smtc PRIVATE windowsapp shcore shlwapi)
+# No VC redistributable is needed for this DLL; the ABI transfers no ownership.
+set_property(TARGET neko_smtc PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_target_properties(neko_smtc PROPERTIES PREFIX "" OUTPUT_NAME "neko_smtc")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(neko_smtc_smoke smoke.cpp)
+    target_compile_features(neko_smtc_smoke PRIVATE cxx_std_20)
+    target_compile_definitions(neko_smtc_smoke PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+    target_link_libraries(neko_smtc_smoke PRIVATE neko_smtc windowsapp shlwapi)
+    add_test(NAME neko_smtc_smoke COMMAND neko_smtc_smoke)
+    set_tests_properties(neko_smtc_smoke PROPERTIES TIMEOUT 30)
+endif()

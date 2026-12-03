@@ -1,0 +1,8 @@
+LIBRARY neko_smtc
+EXPORTS
+    neko_smtc_init
+    neko_smtc_track
+    neko_smtc_state
+    neko_smtc_poll
+    neko_smtc_clear
+    neko_smtc_close

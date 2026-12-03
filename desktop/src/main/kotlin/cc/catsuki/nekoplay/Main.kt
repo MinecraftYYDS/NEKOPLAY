@@ -68,7 +68,6 @@ fun main() {
     val w = (System.getenv("NEKOPLAY_W") ?: System.getProperty("nekoplay.width"))?.toIntOrNull() ?: 1280
     val h = (System.getenv("NEKOPLAY_H") ?: System.getProperty("nekoplay.height"))?.toIntOrNull() ?: 800
     DiscordRpc.start()
-    WinMediaKeys.start()
     application {
         val state = rememberWindowState(size = DpSize(w.dp, h.dp), position = if (System.getenv("NEKOPLAY_W") != null) androidx.compose.ui.window.WindowPosition(0.dp, 0.dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault)
         val quit = { Engine.savePosition(); Stats.flushSync(); (Plat.impl.vst as? DesktopVstHost)?.shutdown(); SingleInstance.release(); exitApplication() }
@@ -124,6 +123,10 @@ fun main() {
             onKeyEvent = { e -> e.type == KeyEventType.KeyDown && !e.isCtrlPressed && !e.isAltPressed && Keys.handlePlain(e.key) }) {
             window.minimumSize = java.awt.Dimension(360, 560)
             winRef[0] = window
+            DisposableEffect(window) {
+                val detachMediaSession = WinMediaSession.attach(window)
+                onDispose { detachMediaSession() }
+            }
             if (macNativeRound) LaunchedEffect(Unit) {
                 window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)

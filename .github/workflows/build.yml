@@ -156,6 +156,11 @@ jobs:
         shell: bash
         run: chmod +x native/vst/build.sh && ./native/vst/build.sh
 
+      - name: 编译 Windows 系统媒体控制库
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./native/smtc/build.ps1 -Stage
+
       - name: 打包免安装版
         working-directory: desktop
         shell: bash
