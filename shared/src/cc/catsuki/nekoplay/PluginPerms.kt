@@ -20,7 +20,6 @@ object PluginPerms {
         Perm("overlay", "桌面悬浮窗", "创建透明置顶的自定义悬浮窗（如桌面歌词、信息挂件）", Risk.LOW),
         Perm("tray", "托盘菜单", "在系统托盘右键菜单中添加快捷操作项", Risk.LOW),
         Perm("layout", "布局微调", "覆写播放页等界面的命名布局参数", Risk.LOW),
-        Perm("hotkeys", "全局快捷键", "注册系统级全局快捷键（窗口未聚焦时也能响应）", Risk.MID),
         Perm("network", "联网", "访问互联网上的服务", Risk.MID),
         Perm("player.read", "读取播放状态", "知道你正在听什么、播放进度和播放队列", Risk.MID),
         Perm("player.control", "播放控制", "播放、暂停、切歌、跳转进度、替换播放列表（包含读取播放状态）", Risk.MID),

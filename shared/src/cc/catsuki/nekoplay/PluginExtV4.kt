@@ -216,7 +216,7 @@ object PluginExtV4 {
         }
     }
 
-    /** 返回已安装的旧版接口插件（API < 3），供界面提醒升级或清理 */
+    /** 返回已安装的旧版接口插件（API v1），供界面提醒升级或清理 */
     fun legacyPlugins(): List<JsSource> = Plugins.list.value.filter { it.legacyApi }
 
     /** 清理已卸载插件残留的 prefs（plugin_overlays 与 plugins 里的 caps/media/contrib 缓存） */

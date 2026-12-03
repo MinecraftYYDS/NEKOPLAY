@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
                     if (inst != null) { Spacer(Modifier.width(12.dp)); NSwitch(on) { v -> Plugins.set(id, v) } }
                 }
                 if (tooOld) T(tr("这个插件需要 NEKOPLAY $minHost 或更新版本"), 12, p.bad, modifier = Modifier.padding(top = 6.dp))
+                if (inst != null && inst in PluginExtV4.legacyPlugins()) T(tr("这个插件使用旧版接口（API v1），没有声明权限，建议更新到新版或卸载"), 12, p.s, modifier = Modifier.padding(top = 6.dp))
                 if (inst != null && on) FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (inst.has("render")) LinkBtn("打开设置页", 14, p.p) { nav.push(Page.PluginPage(id)) }
                     if (inst.canLogin) {

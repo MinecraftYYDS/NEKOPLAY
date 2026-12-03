@@ -7,7 +7,8 @@ Plugin API v4 在 v3（QuickJS 沙箱 + 细粒度权限 + 能力探测）基础�
 1. **原生高频数据绑定（`lyric.binding`）**：插件只声明数据路径与条件表达式，60fps 歌词与卡拉 OK 进度由本体原生渲染直驱，JS 零帧循环。
 2. **通用声明式浮窗引擎（`overlay.window`）**：内置透明置顶、点击穿透、拖拽、八向缩放、多屏边界记忆、一键回正、播放自动唤出、鼠标移开全透明隐去工具栏与底板。
 3. **声明式设置分区挂载（`settings.section`）**：插件可直接将 `switch / slider / select / action` 挂载到本体任意设置分区（`look / layout / lyric / play / storage / desktop / data / adv`），直连插件隔离存储 `nk.store`。
-4. **声明式托盘菜单与命令总线（`tray.menu` / `commands`）**：插件可注册托盘项、命令与默认快捷键，并可直接复用内置命令（`player.*` / `overlay.*` / `lyric.offset:<ms>`）。
+4. **声明式托盘菜单（`tray.menu`）**：插件可注册托盘项，并可直接复用内置命令（`player.*` / `overlay.*` / `lyric.offset:<ms>`）。
+   > `commands`（命令与默认快捷键）和 `slots`（界面插槽）目前只解析声明，宿主还没有接上，所以 `nk.host.has('commands')`、`nk.host.has('ui.slots')` 返回 false。全局快捷键注册器接入后，`commands` 与 `hotkeys` 权限一起上线。
 5. **命名布局参数覆写（`layout.tokens`）**：允许授权插件覆写播放页等界面的命名布局参数（如 `player.lyrics.topMinDp`），不再为个人排版偏好硬编码魔数。
 
 ---
@@ -19,7 +20,6 @@ Plugin API v4 在 v3（QuickJS 沙箱 + 细粒度权限 + 能力探测）基础�
 | `overlay` | 低 | 声明并控制桌面透明置顶悬浮窗（`overlays`、`nk.overlay`） |
 | `tray` | 低 | 在系统托盘右键菜单挂载快捷操作项（`tray`） |
 | `layout` | 低 | 覆写界面命名布局参数（`layoutTokens`） |
-| `hotkeys` | 中 | 声明系统级全局快捷键（`commands[].defaultHotkey`） |
 
 ---
 
@@ -95,7 +95,7 @@ nk.registerFeature({
 ### 4.1 兼容性与安全收紧
 - **API v3 插件**：完全兼容，无需修改即可在 v4 宿主运行，可通过 `nk.host.has('overlay.window')` 渐进增强。
 - **API v2 插件**：继续兼容，建议在头注释升级 `// @api 4` 并用声明式 `settings` / `overlays` 替代手工页面拼接。
-- **API v1 遗留插件**：**不再隐式授予高风险 `lan` 权限**（只保留最小兼容的 `network` 声明），通过 `PluginExtV4.legacyPlugins()` 标记为旧版提醒升级或卸载。
+- **API v1 遗留插件**：**不再隐式授予高风险 `lan` 权限**（只保留最小兼容的 `network` 声明），通过 `PluginExtV4.legacyPlugins()` 标记为旧版，插件详情页会提示升级或卸载。只标记 v1：v2 起已经要求显式声明权限，与 v3/v4 的安全基线一致。
 
 ### 4.2 本体硬编码残留清理清单
 1. **已在本版本清理**：

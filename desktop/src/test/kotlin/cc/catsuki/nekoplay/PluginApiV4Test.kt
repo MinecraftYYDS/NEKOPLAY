@@ -110,4 +110,22 @@ class PluginApiV4Test {
         assertTrue("network" in inspect.declared)
         assertFalse("lan" in inspect.declared, "v1 legacy scripts must not receive implicit lan permission")
     }
+    @Test fun hostDoesNotAdvertiseUnwiredCapabilities() {
+        // nk.host.has(x) 返回 true 必须真实生效：命令 / 插槽 / 全局快捷键接上宿主前不对外声明
+        assertFalse("commands" in PluginBridge.FEATURES)
+        assertFalse("ui.slots" in PluginBridge.FEATURES)
+        assertTrue(PluginPerms.ALL.none { it.id == "hotkeys" })
+        assertTrue("overlay.window" in PluginBridge.FEATURES)
+    }
+
+    @Test fun onlyApiV1IsMarkedLegacy() {
+        TestEnv.init()
+        val dir = kotlin.io.path.createTempDirectory("nk_legacy").toFile()
+        fun src(api: Int) = JsSource(java.io.File(dir, "p$api.js").apply {
+            writeText("// @id _legacy_$api\n// @name p$api\n// @type feature\n// @api $api\n// @permissions storage\nnk.registerFeature({});")
+        })
+        assertTrue(src(1).legacyApi)
+        assertFalse(src(2).legacyApi)
+        assertFalse(src(4).legacyApi)
+    }
 }

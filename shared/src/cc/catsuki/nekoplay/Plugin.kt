@@ -66,8 +66,8 @@ class JsSource(val file: File) {
      * API v2 起任何类型都必须显式声明 network / lan。
      */
     val declared: Set<String> get() = permissions + (if (apiVersion >= 2) emptySet() else setOfNotNull(if (isSource || permissions.isEmpty()) "network" else null))
-    /** 是否为已弃用的旧版接口脚本（v1 / v2），用于界面提醒升级或清理 */
-    val legacyApi: Boolean get() = apiVersion < 3
+    /** 是否为旧版接口脚本（仅 v1：没有显式权限声明），插件详情页据此提醒升级 */
+    val legacyApi: Boolean get() = apiVersion < 2
     /** 用户授予的权限；老版本装的插件没有记录时按「声明的都授予」 */
     val granted: Set<String> get() = PluginPerms.granted(id) ?: declared
     /** 实际生效 = 声明 ∩ 授予；播放控制包含读取播放状态 */
