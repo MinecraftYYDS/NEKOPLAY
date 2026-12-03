@@ -104,6 +104,279 @@ nk.registerFeature({
    - `PlayerOverlay.kt` 的 `90.dp` 改为读取 `layoutTokens["player.lyrics.topMinDp"]`。
    - 新增 `PluginExtV4.purgeOrphanPrefs()`，一键清理已卸载插件残留的 `caps_*`、`media_*`、`contrib_*` 与浮窗位置偏好键。
 2. **下一阶段可逐步迁出本体的内置模块**：
-   - `DeskLyric`（经典桌面歌词）→ 迁为官方默认 `overlay` 插件
+   - `DeskLyric`（经典桌面歌词）→ 远期可选。本体经典样式长期保留，作为离线可用的默认样式和插件出错时的回落（见 5.1）
    - `DiscordRpc` → 补齐受控桌面 IPC 桥后迁为官方插件
    - `EngineScrub` / `CoverFlow` 的硬编码槽位判断（`hasScrubPlugin`、`hasFeature("coverflow")`）→ 收口为通用 `commands` 与 `entries` 挂载点
+
+---
+
+## 5. 画面插件扩展（定稿，实现中）
+
+> 状态：接口已定稿，正在实现，能力名在对应实现合入后才会出现在 `nk.host.has()` 里（见 5.9）。
+> 来源：PR #15 的画面接口设计稿与 v4 合并后的结果。讨论结论：**低频的结构计算交给 JS，逐帧的渲染、扫色、显隐交给本体。**
+> 目标：新的桌面歌词样式、布局、配色、设置项只写插件，不改本体。
+
+### 5.1 `surface`：把浮窗声明成桌面歌词样式
+
+`overlays[]` 里的浮窗可以带 `surface: 'desklyric'`：
+
+```js
+overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defaultSize: [860, 170], minSize: [460, 132], layout(ctx) { /* 5.2 */ } }]
+```
+
+| | 带 `surface: 'desklyric'` | 不带 `surface` |
+|---|---|---|
+| 窗口 | 不单独开窗，和本体经典样式共用同一个桌面歌词窗口 | 独立浮窗，可以多开（挂件、时钟、信息条） |
+| 怎么选用 | 设置 → 歌词 →「桌面歌词样式」单选：NEKOPLAY 经典 + 所有已启用插件的 `desklyric` 样式 | 插件自己用 `nk.overlay` / 设置项 / 托盘打开 |
+| 拖动、八向缩放、跨屏位置、锁定穿透、播放时自动开启、托盘项、全局快捷键 | 本体统一托管，所有样式共用一份位置和尺寸；切到 `minSize` 更大的样式时窗口自动放大到 `minSize` | 本体按浮窗各自托管 |
+
+**互斥**：同一时间只显示一种桌面歌词样式。选中插件样式后，经典样式让位。
+
+**回落**：选中的插件被停用、卸载，或 `layout` 进入降级（5.2 护栏 2）时，本体切回经典样式，窗口位置和尺寸不变。插件恢复后不自动切回，用户在设置里重新选。
+
+本体经典样式长期保留，作为离线可用的默认样式和回落目标。
+
+### 5.2 `layout` 可以是函数
+
+`layout` 有两种写法，宿主都支持：
+
+- **静态节点树**（第 3 节的写法）：适合简单挂件，不调用 JS。
+- **函数** `layout(ctx) => node`：返回一棵节点树（5.3）。本体在下面这些时机调用一次，逐帧变化的部分写成绑定（5.6），不回调 JS。
+
+触发重算的时机：
+
+| 时机 | 说明 |
+|---|---|
+| `init` | 浮窗首次显示 |
+| `line` | 当前句变化（`ctx.index` 变了） |
+| `track` | 换歌、歌词加载完成 |
+| `settings` | 插件自己的设置项或 `nk.store` 变化 |
+| `size` | 窗口尺寸变化：32–50ms 内合并，且宽或高变化 ≥ 4dp 才触发 |
+| `play` | 播放 / 暂停切换 |
+| `theme` | 皮肤或深浅色变化 |
+
+鼠标悬停、锁定**不触发**重算，工具栏和底板的显隐继续用节点上的 `visibleWhen: '$window.hovered && !$window.locked'` 和 `bgWhen`，由本体直接响应。
+
+**`ctx`**：
+
+```js
+{
+  reason,                      // 本次重算的原因：'init' | 'line' | 'track' | 'settings' | 'size' | 'play' | 'theme'
+  w, h,                        // 可用区域，dp
+  platform, lang,
+  theme: { dark, accent },     // accent 为 '#RRGGBB'；节点颜色也可以直接写 '$accent' 等主题变量（5.4）
+  playing,
+  track,                       // { id, title, artist, album }，没有在播时为 null
+  index, total,                // 当前句 0 起的序号、总句数；没有歌词时 index = -1, total = 0
+  line, prev, next,            // 当前句 / 上一句 / 下一句：{ text, tr, roma, t, endT, hasWords }，没有时为 null
+                               //   缺项：tr / roma 为 ''，hasWords 为 false；t / endT 单位 ms
+  hasTranslation,              // 整首歌是否有译文（个别行缺译时也为 true，用来保持双语布局高度不跳）
+  instrumental,                // 当前是否处于前奏 / 间奏 / 纯音乐空白期
+  settings: { ... },           // 5.7 里声明的设置项的当前值（已校验）
+  fallback,                    // 没有歌词时本体建议显示的文字，如「歌名 - 歌手」
+}
+```
+
+**护栏**（宿主实现，插件不用管）：
+
+1. 调用在后台协程执行，不阻塞界面线程。
+2. 单次调用超过 50ms 或返回值不合法：保留上一棵有效节点树，本次作废。**连续 3 次**超时 / 不合法，或脚本抛异常：进入降级，按 5.1 回落到经典样式（独立浮窗则不显示内容），在插件详情页显示错误。降级后换歌或改设置时重试一次。
+3. 节点树上限：节点数 ≤ 200，嵌套深度 ≤ 8，单个 `text` ≤ 500 字。超限视为不合法。
+4. 字宽测量在本体做（`fit`、省略号），JS 不需要也拿不到字体测量接口。
+
+### 5.3 节点
+
+容器：
+
+| 节点 | 字段 |
+|---|---|
+| `column` / `row` | `children`、`gap`、`padding`、`align`（`'start'` / `'center'` / `'end'`，交叉轴）、`justify`（主轴，同上加 `'between'`）、`w` / `h`（dp，可选）、`weight`（在父容器里按比例分剩余空间）、`bg`、`bgWhen`、`visibleWhen` |
+| `box` | 子节点叠放：`children`、`align`（`'topStart'` … `'center'` … `'bottomEnd'`）、`padding`、`w` / `h`、`weight`、`bg`、`bgWhen`、`visibleWhen` |
+
+叶子：
+
+| 节点 | 字段 |
+|---|---|
+| `text` | `text`（字符串，或 5.6 的实时值）、`font`、`align`（`'start'` / `'center'` / `'end'`）、`fill`、`stroke`、`shadow`、`alpha`、`maxLines`（默认 1）、`overflow: 'ellipsis'`、`fit`（5.5）、`sweep`（5.6）、`key` / `transition`（5.6）、`visibleWhen` |
+| `rect` | `fill`、`radius`、`alpha`、`w` / `h`、`weight`、`visibleWhen` |
+| `spacer` | `w` / `h`（兼容旧字段 `width` / `height`） |
+| `toolbar` | `items: [{ label, action, visibleWhen, activeWhen, enabledWhen }]`。`enabledWhen` 为 false 时按钮置灰、不可点、仍占位，避免工具栏跳动 |
+
+**兼容旧写法**：第 3 节的 `text` 简写字段继续有效：`size` → `font.size`、`weight` → `font.weight`、`color` → `fill`。`lyricLine` 作为 `text` 的别名保留，宿主按下表展开，新插件请直接写 `text`：
+
+| `lyricLine` 字段 | 展开为 |
+|---|---|
+| `bind: '$lyric.current'` / `'$lyric.next'` / `'$lyric.slot(even)'` / `'$lyric.slot(odd)'` | `text` = 对应句的文字，`sweep.line` = 该句序号 |
+| `bind: '$lyric.translation'` | `text` = 当前句译文，无 `sweep` |
+| `size` / `bold` / `color` | `font.size` / `font.weight`（800 或 500）/ `fill` |
+| `stroke` + `strokeColor` | `stroke: { color, width: size × 0.24 }` |
+| `karaoke` + `activeColor` + `karaokeWordsOnly` | `sweep: { fill: activeColor, mode: karaokeWordsOnly ? 'words' : 'auto' }` |
+
+### 5.4 样式值
+
+- **颜色**：`'#RRGGBB'`、带透明度的 8 位写法、主题变量 `$accent` `$k` `$s` `$l1` `$l2` `$l3` `$bg` `$sheet` `$bad`（与仪表插件相同，跟随皮肤和深浅色）。
+  > 待确认：仪表插件的 8 位颜色是 `#RRGGBBAA`，第 3 节浮窗示例和现有实现是 `#AARRGGBB`。实现前统一成一种。
+- **`fill`**：颜色，或渐变 `{ gradient: 'vertical' | 'horizontal', colors: [c1, c2, ...] }`（2–5 个颜色，均匀分布）。
+- **`stroke`**：`{ color, width }`，width 单位 dp。
+- **`shadow`**：`{ color, dx, dy, blur }`，单位 dp。
+- **`font`**：`{ family, size, weight }`。`family` 取 `'app'`（跟随应用，默认）、`'sans'`、`'serif'`、`'mono'`，或系统字体名（找不到时回落 `'app'`）；`size` 单位 sp，范围 10–72；`weight` 100–900。
+- 字形外伸和描边需要的绘制余量由本体统一留出，插件不用加内边距防裁切。
+
+### 5.5 `fit`：同组自适应字号
+
+```js
+{ type: 'text', text: ctx.line.text, font: { size: 30 }, fit: { group: 'main', min: 0.8 }, overflow: 'ellipsis' }
+```
+
+同一 `group` 的所有 `text` 一起缩放：本体测量每个节点在自己宽度里放下全文需要的比例，取组内最小值，统一缩到这个比例，但不小于 `min`（默认 0.8）。缩到 `min` 还放不下的节点按 `overflow` 省略。
+
+### 5.6 逐帧绑定：`sweep`、实时值、换句动画
+
+**`sweep`（扫色）**：
+
+```js
+sweep: { line: 12, fill: { gradient: 'vertical', colors: ['#7CFFB2', '#2BD47D'] }, mode: 'auto' }
+```
+
+- `line`：歌词句序号，或 `'current'`（跟随当前句）。本体每帧算这一句的进度：序号小于当前句为 1（已唱完），大于当前句为 0（未唱），等于当前句按时间轴计算。
+- `fill`：已唱部分的填充，未唱部分用节点自己的 `fill`。
+- `mode`：`'auto'`（默认，有逐字时间按逐字扫，没有就按整句时长匀速扫）、`'words'`（只按逐字扫，没有逐字时间时整句直接点亮）、`'line'`（整句匀速扫）。
+
+**实时值**：写在 `text` 字段里，本体每帧更新文字，不回调 JS：
+
+| 写法 | 含义 |
+|---|---|
+| `{ live: 'interlude', format: 'dots', max: 3 }` | 间奏倒计时：下一句开始前 `max` 秒内显示对应个数的 ●；不在间奏时节点隐藏 |
+| `{ live: 'position', format: 'mm:ss' }` | 当前播放进度 |
+
+**换句动画**：节点带 `key`，`key` 变化时播放 `transition`：`'fade'`、`'slideUp'`、`'none'`（默认），可写成 `{ type: 'fade', ms: 220 }`，`ms` 范围 0–600。只提供这几种预设。
+
+### 5.7 设置项扩展
+
+在第 3 节 `switch` / `slider` / `select` / `action` 的基础上：
+
+| 改动 | 说明 |
+|---|---|
+| `select` 的 `options` | 仍可写字符串数组；也可写 `[{ value, label }]`，存的是 `value`（字符串或数字），切换语言不影响已存的值 |
+| 新类型 `color` | 存 8 位颜色字符串，本体校验，插件读到的永远是合法值 |
+| 新类型 `colors` | `count: 2–6`，存颜色字符串数组 |
+| 新类型 `text` | `maxLength` 默认 200，上限 200 |
+| `when` | `{ key: value, ... }`，所有键都等于给定值时才显示，用于「选了自定义配色才显示颜色设置」这类条件；与现有 `visibleWhen` 表达式可以同时写，两者都满足才显示 |
+
+设置项的值进 `ctx.settings`，改动后按 5.2 的 `settings` 时机重算 `layout`。
+
+### 5.8 宿主内部接口（给实现者）
+
+JS 运行时和渲染器之间只通过一个状态流交接，渲染器不关心节点树来自静态 JSON 还是 `layout(ctx)`：
+
+```kotlin
+// shared/src/cc/catsuki/nekoplay/PluginOverlayRuntime.kt
+data class OverlayTreeState(
+    val tree: JSONObject? = null,   // 当前有效节点树：静态 JSON，或 layout(ctx) 最近一次成功的结果
+    val fallback: Boolean = false,  // true = 已降级，窗口宿主切回经典样式
+    val rev: Long = 0L,             // 每次产出新树递增
+)
+// 每个浮窗一个 StateFlow<OverlayTreeState>
+```
+
+渲染器约定：`tree == null && !fallback` 时画空（首次计算中）；`fallback == true` 时不画插件内容。
+
+| 部分 | 文件 | 负责 |
+|---|---|---|
+| 节点渲染（5.3–5.6）、`lyricLine` 别名 | `ui/screens/PluginExtUi.kt`，文本节点放不下时拆 `PluginTextNode.kt` | Claude |
+| 设置项（5.7）及其解析 | `ui/screens/PluginSettingsUi.kt`、`PluginExtV4.settingsOf` / `SettingSpec` | Claude |
+| `layout(ctx)` 调用、`ctx` 组装、重算时机、护栏、`OverlayTreeState` | `PluginOverlayRuntime.kt`、`PluginBridge.kt`、`PluginExtV4.kt` 其余部分 | Gemini |
+| `surface` 互斥与回落、共用窗口宿主、样式单选、Windows 鼠标命中层、跨屏 DPI 保护 | `PluginOverlayHost.kt`、`DeskLyric`、设置页 | Gemini |
+| 全局快捷键，接上后与 `commands`、`hotkeys` 权限一起上线 | 桌面端，泛化自 PR #12 | Gemini |
+
+### 5.9 能力名
+
+实现合入后加入 `PluginBridge.FEATURES`，插件用 `nk.host.has()` 探测，没有时退回第 3 节的静态写法：
+
+| 能力名 | 内容 |
+|---|---|
+| `overlay.surface` | 5.1 |
+| `overlay.layoutFn` | 5.2 |
+| `view.box` | 5.3 的 `box`、`rect`、`weight`、`justify` |
+| `view.style` | 5.4 的渐变、阴影、`font` |
+| `view.fit` | 5.5 |
+| `view.sweep` | 5.6 的 `sweep` |
+| `view.live` | 5.6 的实时值 |
+| `view.transition` | 5.6 的换句动画 |
+| `settings.when` | 5.7 的 `when` 和 `select` 的 `{ value, label }` |
+| `settings.color` | 5.7 的 `color`、`colors` |
+| `settings.text` | 5.7 的 `text` |
+
+### 5.10 示例：类 QQ 双行交错歌词
+
+```js
+// @id qq_desktop_lyric
+// @name 类 QQ 桌面歌词
+// @type feature
+// @api 4
+// @version 2.0.0
+// @permissions storage, overlay, player.read, player.control
+
+const PALETTES = [
+  { idle: ['#FFFFFF', '#D6E4FF'], sung: ['#7CFFB2', '#2BD47D'], stroke: '#0B2A1A' },
+  { idle: ['#FFFFFF', '#DFF3FF'], sung: ['#8FD8FF', '#3A9BFF'], stroke: '#0A1B33' },
+];
+
+nk.registerFeature({
+  overlays: [{
+    id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式',
+    defaultSize: [860, 170], minSize: [460, 132], resizable: true,
+    layout(ctx) {
+      const s = ctx.settings;
+      const pal = PALETTES[s.palette] || PALETTES[0];
+      const size = Math.round(Math.min(ctx.h * 0.24, ctx.w / 18) * s.scale);
+      const lyricText = (i, align) => {
+        const ln = i === ctx.index ? ctx.line : i === ctx.index + 1 ? ctx.next : null;
+        return {
+          type: 'text', key: String(i), transition: 'fade', align,
+          text: ln ? ln.text : '',
+          font: { family: s.font, size, weight: 800 },
+          fill: { gradient: 'vertical', colors: pal.idle },
+          stroke: { color: pal.stroke, width: size * 0.12 },
+          sweep: { line: i, fill: { gradient: 'vertical', colors: pal.sung } },
+          fit: { group: 'main', min: 0.8 }, overflow: 'ellipsis',
+        };
+      };
+      const toolbar = {
+        type: 'toolbar', visibleWhen: '$window.hovered && !$window.locked',
+        items: [
+          { label: '◀', action: 'player.prev' }, { label: '▶/Ⅱ', action: 'player.toggle' }, { label: '▶|', action: 'player.next' },
+          { label: '−.5', action: 'lyric.offset:-500' }, { label: '+.5', action: 'lyric.offset:500' },
+          { label: '锁', action: 'overlay.lock:qq' }, { label: '×', action: 'overlay.hide:qq' },
+        ],
+      };
+      if (ctx.index < 0) {
+        return { type: 'column', justify: 'center', children: [toolbar, { type: 'text', align: 'center', text: ctx.fallback, font: { size } }] };
+      }
+      // 偶数句固定在上槽，奇数句固定在下槽；当前句和下一句交替占位
+      const even = ctx.index % 2 === 0 ? ctx.index : ctx.index + 1;
+      const odd = ctx.index % 2 === 1 ? ctx.index : ctx.index + 1;
+      return {
+        type: 'column', padding: 8, gap: 4, bgWhen: { cond: '$window.hovered && !$window.locked', color: '#AA14181F' },
+        children: [
+          toolbar,
+          { type: 'text', align: 'center', text: { live: 'interlude', format: 'dots', max: 3 }, font: { size: 14 }, fill: '$accent' },
+          s.single
+            ? lyricText(ctx.index, 'center')
+            : { type: 'column', children: [lyricText(even, 'start'), lyricText(odd, 'end')] },
+          s.translate && ctx.hasTranslation
+            ? { type: 'text', align: 'center', text: ctx.line ? ctx.line.tr : '', font: { size: Math.round(size * 0.6) }, fill: '#FFFFFF', alpha: 0.9 }
+            : null,
+        ].filter(Boolean),
+      };
+    },
+  }],
+  settings: [
+    { section: 'lyric', key: 'single', type: 'switch', title: '单行居中', default: false },
+    { section: 'lyric', key: 'translate', type: 'switch', title: '显示译文', default: true },
+    { section: 'lyric', key: 'palette', type: 'select', title: '歌词配色', options: [{ value: 0, label: '经典绿' }, { value: 1, label: '冰蓝' }], default: 0 },
+    { section: 'lyric', key: 'font', type: 'select', title: '字体', options: [{ value: 'app', label: '跟随应用' }, { value: 'sans', label: '无衬线' }, { value: 'serif', label: '衬线' }], default: 'app' },
+    { section: 'lyric', key: 'scale', type: 'slider', title: '字号', min: 0.8, max: 1.2, step: 0.05, default: 1 },
+  ],
+});
+```
