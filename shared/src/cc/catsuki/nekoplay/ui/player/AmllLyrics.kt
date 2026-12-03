@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
  * - 逐字柔和渐变扫光 + 微微上浮动画（单字隔离作用域，每帧仅更新当前正在唱的那 1 个字）
  * - 呼吸感三点间奏动画（非激活行 0 后台动画）
  */
-@Composable internal fun AmllLyricsFlow(l: List<LyricLine>, cur: Int, showTr: Boolean, offset: Long, onBlank: (() -> Unit)? = null) {
+@Composable internal fun AmllLyricsFlow(l: List<LyricLine>, cur: Int, showTr: Boolean, offset: Long, onBlank: (() -> Unit)? = null, extraPx: Int = 0) {
     val copy = rememberCopy()
     val tops = remember(l) { FloatArray(l.size) { -1f } }
     var measuredCount by remember(l) { mutableIntStateOf(0) }
@@ -71,7 +71,8 @@ import kotlinx.coroutines.launch
     val readyState = remember(l) { mutableStateOf(false) }
     val gapDp = LyricPref.gap.dp
     val gap = with(LocalDensity.current) { gapDp.toPx() }
-    var vh by remember { mutableFloatStateOf(0f) }
+    var fullHeight by remember { mutableIntStateOf(0) }
+    val vh = (fullHeight - extraPx).toFloat()
     val density = LocalDensity.current.density
     val centered = LyricPref.align == 1
     val scope = rememberCoroutineScope()
@@ -130,8 +131,11 @@ import kotlinx.coroutines.launch
         }
     }
     val drag = rememberDraggableState { dy -> scope.launch { manual.snapTo(manual.value + dy) } }
-    val fadeMask = remember {
-        Brush.verticalGradient(0f to Color.Transparent, 0.09f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent)
+    val fadeMask = remember(fullHeight, extraPx) {
+        val base = (fullHeight - extraPx).coerceAtLeast(0).toFloat() / fullHeight.coerceAtLeast(1)
+        val top = if (fullHeight > 0) .09f * base else .09f
+        val bottom = if (fullHeight > 0) 1f - .18f * base else .82f
+        Brush.verticalGradient(0f to Color.Transparent, top to Color.Black, bottom to Color.Black, 1f to Color.Transparent)
     }
     val onSeekLine = remember(l, offset) {
         { tMs: Long ->
@@ -146,7 +150,7 @@ import kotlinx.coroutines.launch
         }
     }
 
-    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { vh = it.height.toFloat() }
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { fullHeight = it.height }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
@@ -173,7 +177,8 @@ import kotlinx.coroutines.launch
             onDragStarted = { backJob?.cancel(); browsing = true; bounds(); manual.stop() },
             onDragStopped = { v -> scope.launch { manual.animateDecay(v, exponentialDecay(.6f)) }; scheduleBack() })) {
         key(l) {
-        Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 24.dp, end = 28.dp, top = 16.dp)) {
+        Column(Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(0, extraPx) }
+            .wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 24.dp, end = 28.dp, top = 16.dp)) {
             l.forEachIndexed { i, line ->
                 val distBand = kotlin.math.abs(i - cur).coerceAtMost(5)
                 AmllLineItem(

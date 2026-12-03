@@ -64,10 +64,10 @@ import androidx.compose.ui.focus.focusRequester
 /** 歌词是否看得见（封面页时歌词透明挂在后面） */
 val LocalLyricsActive = compositionLocalOf { true }
 
-@Composable fun Lyrics(t: Track, showTr: Boolean, active: Boolean = true, onBlank: (() -> Unit)? = null) =
-    CompositionLocalProvider(LocalLyricsActive provides active) { LyricsBody(t, showTr, active, onBlank) }
+@Composable fun Lyrics(t: Track, showTr: Boolean, active: Boolean = true, extraAbove: androidx.compose.ui.unit.Dp = 0.dp, onBlank: (() -> Unit)? = null) =
+    CompositionLocalProvider(LocalLyricsActive provides active) { LyricsBody(t, showTr, active, extraAbove, onBlank) }
 
-@Composable private fun LyricsBody(t: Track, showTr: Boolean, active: Boolean, onBlank: (() -> Unit)?) {
+@Composable private fun LyricsBody(t: Track, showTr: Boolean, active: Boolean, extraAbove: androidx.compose.ui.unit.Dp, onBlank: (() -> Unit)?) {
     // 按歌重建状态：缓存里有就直接显示，没有才去拉
     val lines by rememberLyricLines(t.id)
     // 看得见时进度刷新加快（逐字高亮更顺），藏在封面后面时不加快
@@ -75,7 +75,7 @@ val LocalLyricsActive = compositionLocalOf { true }
     val l = lines
     val p = c
     if (l == null || l.isEmpty()) {
-        Box(Modifier.fillMaxSize().then(if (onBlank == null) Modifier else Modifier.pointerInput(onBlank) { detectTapGestures { onBlank() } }), contentAlignment = Alignment.Center) { T(if (l == null) "LOADING" else "NO LYRICS", 12, p.s, mono = true, ls = .08f) }
+        Box(Modifier.fillMaxSize().padding(top = extraAbove).then(if (onBlank == null) Modifier else Modifier.pointerInput(onBlank) { detectTapGestures { onBlank() } }), contentAlignment = Alignment.Center) { T(if (l == null) "LOADING" else "NO LYRICS", 12, p.s, mono = true, ls = .08f) }
         return
     }
     val offset = LyricOffset.of(t.id)
@@ -83,8 +83,9 @@ val LocalLyricsActive = compositionLocalOf { true }
     val cur by remember(l, offset) {
         Engine.position.map { Lrc.indexAt(l, it + offset) }.distinctUntilChanged()
     }.collectAsState(Lrc.indexAt(l, Engine.position.value + offset))
-    if (LyricPref.style == 3) AmllLyricsFlow(l, cur, showTr, offset, onBlank)
-    else LyricsFlow(l, cur, showTr, offset, onBlank)
+    val extraPx = with(LocalDensity.current) { extraAbove.roundToPx() }
+    if (LyricPref.style == 3) AmllLyricsFlow(l, cur, showTr, offset, onBlank, extraPx)
+    else LyricsFlow(l, cur, showTr, offset, onBlank, extraPx)
 }
 
 /**
@@ -95,7 +96,7 @@ val LocalLyricsActive = compositionLocalOf { true }
  */
 private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.12f, 1f)
 
-@Composable private fun LyricsFlow(l: List<LyricLine>, cur: Int, showTr: Boolean, offset: Long, onBlank: (() -> Unit)? = null) {
+@Composable private fun LyricsFlow(l: List<LyricLine>, cur: Int, showTr: Boolean, offset: Long, onBlank: (() -> Unit)?, extraPx: Int) {
     val copy = rememberCopy()
     val tops = remember(l) { FloatArray(l.size) { -1f } }
     var measuredCount by remember(l) { mutableIntStateOf(0) }
@@ -107,7 +108,8 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
     val readyState = remember(l) { mutableStateOf(false) } // 第一次排好位置之前先不显示，避免从顶部闪一下
     val gapDp = LyricPref.gap.dp
     val gap = with(LocalDensity.current) { gapDp.toPx() }
-    var vh by remember { mutableFloatStateOf(0f) }
+    var fullHeight by remember { mutableIntStateOf(0) }
+    val vh = (fullHeight - extraPx).toFloat()
     val density = LocalDensity.current.density
     val centered = LyricPref.align == 1
     // 手动拖动浏览：拖动时暂停自动滚动、所有行变清晰；松手带惯性，停 idleBackMs 后回到当前句
@@ -188,7 +190,7 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
             Unit
         }
     }
-    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { vh = it.height.toFloat() }
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { fullHeight = it.height }
         .then(if (onBlank == null) Modifier else Modifier.pointerInput(onBlank) { detectTapGestures { onBlank() } })
         .pointerInput(l, cur) {
             awaitPointerEventScope {
@@ -210,7 +212,8 @@ private val HydrogenEase = androidx.compose.animation.core.CubicBezierEasing(0.4
             onDragStarted = { backJob?.cancel(); browsing = true; bounds(); manual.stop() },
             onDragStopped = { v -> scope.launch { manual.animateDecay(v, androidx.compose.animation.core.exponentialDecay(.6f)) }; scheduleBack() })) {
         key(l) {
-        Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 22.dp, end = 30.dp, top = 8.dp)) {
+        Column(Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(0, extraPx) }
+            .wrapContentHeight(Alignment.Top, unbounded = true).padding(start = 22.dp, end = 30.dp, top = 8.dp)) {
             val sMax = LyricPref.activeScale.coerceIn(1f, 1.35f)
             l.forEachIndexed { i, line ->
                 val distBand = kotlin.math.abs(i - cur).coerceAtMost(6)

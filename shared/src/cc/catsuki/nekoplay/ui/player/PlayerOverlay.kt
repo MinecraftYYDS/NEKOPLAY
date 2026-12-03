@@ -301,7 +301,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
     val nav = LocalNav.current
     val p = c
     val bx = BtnCtx(t, st, showTr, toggleTr)
-    // 歌词顶端和封面顶端对齐：仅在坐标变化超过 1px 时更新，避免拖窗高频回写触发多余重组
+    // 封面仍作为歌词定位基准，裁剪边界可独立向上扩展。
     var coverY by remember { mutableFloatStateOf(-1f) }
     var rightY by remember { mutableFloatStateOf(0f) }
     val dens = LocalDensity.current
@@ -324,7 +324,6 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
         Box(Modifier.width(leftW).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.padding(start = 56.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.width(cover + 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // 解码尺寸固定 560dp；接入 heroAnchor 支持从底部播放条直飞大封面
                 Box(Modifier.skinNode("player.cover")
                     .onPlaced { val ny = it.positionInRoot().y; if (kotlin.math.abs(ny - coverY) > 1f) coverY = ny }.heroAnchor("now:${t.id}", t.cover, t.title, isTarget = true)) {
                     CoverRevealSwitch(t.cover, cover, t.title, decodeSize = 560.dp, revealKey = t.id)
@@ -368,19 +367,20 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
             // 收起播放页（也可以按 Esc）
             Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(44.dp).press { nav.player = false }, contentAlignment = Alignment.Center) { NIcon(NIcons.chevronDown, 20.dp, p.s) }
         }
-        // 右栏：歌词；打开评论时换成评论（从右边滑进来）
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().onPlaced { val ny = it.positionInRoot().y; if (kotlin.math.abs(ny - rightY) > 1f) rightY = ny }) {
             AnimatedContent(nav.comments, Modifier.fillMaxSize(), transitionSpec = {
                 if (targetState != null) (slideInHorizontally(Motion.page()) { it / 3 } + fadeIn(Motion.standard())) togetherWith fadeOut(Motion.quick())
                 else fadeIn(Motion.standard()) togetherWith (slideOutHorizontally(Motion.standard()) { it / 3 } + fadeOut(Motion.quick()))
             }, label = "right") { ct ->
                 if (ct != null) CommentsBody(ct) { nav.comments = null }
-                // 歌词栏按目标宽度排版：队列展开 / 收起的动画过程中不重新换行，不会跳动
-                else Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(rightTarget).skinNode("player.lyrics")
-                    .padding(top = if (coverY < 0) 24.dp else with(dens) { (coverY - rightY).coerceAtLeast(0f).toDp() - 12.dp }.coerceAtLeast(0.dp), end = 24.dp)) { Lyrics(t, showTr) }
+                else {
+                    val anchorTop = if (coverY < 0) 24.dp else with(dens) { (coverY - rightY).toDp() - 12.dp }.coerceAtLeast(0.dp)
+                    val visibleTop = if (Plat.isDesktop) minOf(anchorTop, 90.dp) else anchorTop
+                    Box(Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(rightTarget).skinNode("player.lyrics")
+                        .padding(top = visibleTop, end = 24.dp)) { Lyrics(t, showTr, extraAbove = anchorTop - visibleTop) }
+                }
             }
         }
-        // 第三栏：播放队列（看歌词的同时打开），从右边展开
         AnimatedVisibility(nav.side == 2, Modifier.fillMaxHeight(),
             enter = expandHorizontally(Motion.hero(), expandFrom = Alignment.Start) + fadeIn(Motion.standard()),
             exit = shrinkHorizontally(Motion.standard(), shrinkTowards = Alignment.Start) + fadeOut(Motion.quick())) {
