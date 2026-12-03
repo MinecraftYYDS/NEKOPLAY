@@ -1,10 +1,14 @@
 package cc.catsuki.nekoplay
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,7 +56,8 @@ object PluginOverlayRuntime {
         val theme: ThemeInfo = ThemeInfo(),
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val sessions = HashMap<String, OverlaySession>()
 
     /** 校验节点树是否满足 5.2 护栏 3：节点数 <= 200、嵌套深度 <= 8、单 text <= 500 字；合法返回 null */
@@ -232,11 +237,14 @@ object PluginOverlayRuntime {
             val ctxJson = buildCtx(curSpec, reason, snap).toString()
             val rawResult = try {
                 withTimeoutOrNull(timeoutMs) { src.call("__overlayLayout", curSpec.id, ctxJson) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 // 脚本抛异常：立即进入降级
                 markFallback("layout(ctx) 执行异常：${e.message ?: e}")
                 return
             }
+            currentCoroutineContext().ensureActive()
             if (rawResult == null) {
                 recordSoftFailure("layout(ctx) 超时或返回空（>${timeoutMs}ms）")
                 return

@@ -1,5 +1,7 @@
 package cc.catsuki.nekoplay
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,6 +164,30 @@ class PluginOverlayRuntimeTest {
             assertTrue(errs.keys.any { it.startsWith("_hk_") })
         } finally {
             Plugins.delete(noPerm.id); Plugins.delete(p1.id); Plugins.delete(p2.id)
+        }
+    }
+
+    @Test fun rapidTriggersDoNotFallback() = runBlocking {
+        TestEnv.init()
+        PluginOverlayRuntime.clearAll()
+        val s = Plugins.importAll(plugin("_rt_race", "storage, overlay", """
+            nk.registerFeature({ overlays: [{ id: 'r', surface: 'desklyric', title: 'r',
+              layout(ctx) { let x = 0; for (let i = 0; i < 600000; i++) x += i; return { type: 'text', text: ctx.reason + x }; } }] });
+        """.trimIndent()))
+        try {
+            val session = PluginOverlayRuntime.session(PluginExtV4.overlaysOf(s).first())
+            val snap = PluginOverlayRuntime.Snapshot()
+            val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val col = launch { session.state.collect { if (it.fallback) seen += "" + session.lastError } }
+            for (r in listOf("init", "track", "line", "settings", "play", "theme")) session.trigger(r, snap)
+            delay(300)
+            repeat(30) { session.trigger("line", snap); delay(5) }
+            delay(300)
+            col.cancel()
+            assertTrue(seen.isEmpty(), "seen=$seen")
+        } finally {
+            PluginOverlayRuntime.clearAll()
+            Plugins.delete(s.id)
         }
     }
 }
