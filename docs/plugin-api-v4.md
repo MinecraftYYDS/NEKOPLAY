@@ -45,7 +45,7 @@ nk.registerFeature({
     layout: {
       type: 'column',
       padding: 8,
-      bgWhen: { cond: '$window.hovered && !$window.locked', color: '#AA14181F' },
+      bgWhen: { cond: '$window.hovered && !$window.locked', color: '#14181FAA' },
       children: [
         {
           type: 'toolbar',
@@ -214,8 +214,8 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 
 ### 5.4 样式值
 
-- **颜色**：`'#RRGGBB'`、带透明度的 8 位写法、主题变量 `$accent` `$k` `$s` `$l1` `$l2` `$l3` `$bg` `$sheet` `$bad`（与仪表插件相同，跟随皮肤和深浅色）。
-  > 待确认：仪表插件的 8 位颜色是 `#RRGGBBAA`，第 3 节浮窗示例和现有实现是 `#AARRGGBB`。实现前统一成一种。
+- **颜色**：`'#RRGGBB'`、带透明度的 `'#RRGGBBAA'`（与仪表插件、CSS 一致）、主题变量 `$accent` `$k` `$s` `$l1` `$l2` `$l3` `$bg` `$sheet` `$bad`（与仪表插件相同，跟随皮肤和深浅色）。
+  > 注意：v4 首版的浮窗实现按 `#AARRGGBB` 解析 8 位颜色，渲染器升级时改为 `#RRGGBBAA`。在那之前，带透明度的颜色请用 6 位颜色加 `alpha`。
 - **`fill`**：颜色，或渐变 `{ gradient: 'vertical' | 'horizontal', colors: [c1, c2, ...] }`（2–5 个颜色，均匀分布）。
 - **`stroke`**：`{ color, width }`，width 单位 dp。
 - **`shadow`**：`{ color, dx, dy, blur }`，单位 dp。
@@ -258,7 +258,7 @@ sweep: { line: 12, fill: { gradient: 'vertical', colors: ['#7CFFB2', '#2BD47D'] 
 | 改动 | 说明 |
 |---|---|
 | `select` 的 `options` | 仍可写字符串数组；也可写 `[{ value, label }]`，存的是 `value`（字符串或数字），切换语言不影响已存的值 |
-| 新类型 `color` | 存 8 位颜色字符串，本体校验，插件读到的永远是合法值 |
+| 新类型 `color` | 存 `#RRGGBBAA` 颜色字符串，本体校验，插件读到的永远是合法值 |
 | 新类型 `colors` | `count: 2–6`，存颜色字符串数组 |
 | 新类型 `text` | `maxLength` 默认 200，上限 200 |
 | `when` | `{ key: value, ... }`，所有键都等于给定值时才显示，用于「选了自定义配色才显示颜色设置」这类条件；与现有 `visibleWhen` 表达式可以同时写，两者都满足才显示 |
@@ -357,7 +357,7 @@ nk.registerFeature({
       const even = ctx.index % 2 === 0 ? ctx.index : ctx.index + 1;
       const odd = ctx.index % 2 === 1 ? ctx.index : ctx.index + 1;
       return {
-        type: 'column', padding: 8, gap: 4, bgWhen: { cond: '$window.hovered && !$window.locked', color: '#AA14181F' },
+        type: 'column', padding: 8, gap: 4, bgWhen: { cond: '$window.hovered && !$window.locked', color: '#14181FAA' },
         children: [
           toolbar,
           { type: 'text', align: 'center', text: { live: 'interlude', format: 'dots', max: 3 }, font: { size: 14 }, fill: '$accent' },
