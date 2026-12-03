@@ -26,6 +26,8 @@ object PluginExtV4 {
         val defaultWidth: Int, val defaultHeight: Int, val minWidth: Int, val minHeight: Int,
         val resizable: Boolean, val clickThroughWhenLocked: Boolean, val autoShowOnPlay: Boolean,
         val layout: JSONObject,
+        val surface: String = "",
+        val dynamicLayout: Boolean = false,
     ) { val fullKey: String get() = "${pid}:$id" }
 
     data class OverlayState(
@@ -116,6 +118,7 @@ object PluginExtV4 {
                 s.id, id, o.optString("title").ifEmpty { s.name }, dw, dh, mw, mh,
                 o.optBoolean("resizable", true), o.optBoolean("clickThroughWhenLocked", true),
                 o.optBoolean("autoShowOnPlay", false), o.optJSONObject("layout") ?: JSONObject(),
+                o.optString("surface").lowercase().trim(), o.optBoolean("dynamicLayout", false),
             )
         }
     }
@@ -149,6 +152,8 @@ object PluginExtV4 {
     }
 
     fun overlays(): List<OverlaySpec> = Plugins.enabled.flatMap { overlaysOf(it) }
+    fun deskLyricOverlays(): List<OverlaySpec> = overlays().filter { it.surface == "desklyric" }
+    fun standaloneOverlays(): List<OverlaySpec> = overlays().filter { it.surface.isEmpty() }
     fun settings(section: String): List<SettingSpec> = Plugins.enabled.flatMap { settingsOf(it) }.filter { it.section == section.lowercase() }
     fun trayItems(): List<TraySpec> = Plugins.enabled.flatMap { trayOf(it) }
     fun commands(): List<CommandSpec> = Plugins.enabled.flatMap { commandsOf(it) }

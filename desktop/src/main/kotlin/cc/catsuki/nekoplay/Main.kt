@@ -108,8 +108,9 @@ fun main() {
         }
         if (UiPref.tray && trayOk) NekoTrayHost(appIcon, show, quit)
         val close = { if (UiPref.tray && trayOk) { visible = false; if (UiPref.lowMem) Thread { Thread.sleep(1500); System.gc(); WinMem.trim() }.apply { isDaemon = true }.start() } else quit() }
-        if (DeskLyric.on && Features.on("desk")) DeskLyricWindow(appIcon)
+        if (DeskLyric.on && Features.on("desk")) UnifiedDeskLyricWindow(appIcon)
         PluginOverlayWindows(appIcon)
+        BindPluginGlobalHotkeys()
         remember { MeterBar.load() }
         if (MeterBar.visible && Plugins.enabledMeters.isNotEmpty()) MeterBarWindow(appIcon)
         val macNativeRound = remember { UiPref.isMac && UiPref.round }
@@ -157,87 +158,6 @@ fun main() {
                     FolderPickHost()
                 }
             }
-        }
-    }
-}
-
-private fun defaultDeskLyricPos(ref: java.awt.Point? = null): androidx.compose.ui.window.WindowPosition {
-    val u = if (ref != null) WinFrame.usable(ref) else WinFrame.usable()
-    return androidx.compose.ui.window.WindowPosition((u.x + (u.width - 860) / 2).dp, (u.y + u.height - 140 - 150).dp)
-}
-
-/** 桌面歌词悬浮窗：透明、置顶、不抢焦点；没锁时可拖动与一键回正，锁定后点击穿透且悬停 3 秒自动唤出解锁按钮 */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-@Composable
-private fun androidx.compose.ui.window.ApplicationScope.DeskLyricWindow(appIcon: androidx.compose.ui.graphics.painter.Painter) {
-    val ws = rememberWindowState(size = DpSize(860.dp, 140.dp),
-        position = if (DeskLyric.x >= 0) androidx.compose.ui.window.WindowPosition(DeskLyric.x.dp, DeskLyric.y.dp) else defaultDeskLyricPos())
-    Window(onCloseRequest = { DeskLyric.on = false; DeskLyric.save() }, state = ws, title = "NEKOPLAY Lyrics", icon = appIcon, undecorated = true, transparent = true,
-        alwaysOnTop = true, focusable = false, resizable = false) {
-        var hover by remember { mutableStateOf(false) }
-        var unlockReady by remember { mutableStateOf(false) }
-        var unlockProgress by remember { mutableFloatStateOf(0f) }
-
-        LaunchedEffect(Unit) { ClickThrough.hideFromTaskbar(window) }
-        LaunchedEffect(DeskLyric.locked, unlockReady) {
-            ClickThrough.set(window, DeskLyric.locked && !unlockReady)
-        }
-        LaunchedEffect(DeskLyric.resetRev) {
-            if (DeskLyric.resetRev > 0) {
-                val centerPt = runCatching { java.awt.Point(window.x + window.width / 2, window.y + window.height / 2) }.getOrNull()
-                val target = defaultDeskLyricPos(centerPt)
-                ws.position = target
-                if (target is androidx.compose.ui.window.WindowPosition.Absolute) {
-                    runCatching { window.setLocation(target.x.value.toInt(), target.y.value.toInt()) }
-                }
-            }
-        }
-        LaunchedEffect(DeskLyric.locked) {
-            if (!DeskLyric.locked) {
-                unlockReady = false; unlockProgress = 0f
-                return@LaunchedEffect
-            }
-            var hoverMs = 0L
-            var leaveMs = 0L
-            while (true) {
-                kotlinx.coroutines.delay(100L)
-                val inside = runCatching {
-                    if (!window.isShowing) return@runCatching false
-                    val pt = java.awt.MouseInfo.getPointerInfo()?.location ?: return@runCatching false
-                    val loc = window.locationOnScreen
-                    pt.x in loc.x..(loc.x + window.width) && pt.y in loc.y..(loc.y + window.height)
-                }.getOrDefault(false)
-                if (inside) {
-                    leaveMs = 0L
-                    if (!unlockReady) {
-                        hoverMs = (hoverMs + 100L).coerceAtMost(3000L)
-                        unlockProgress = hoverMs / 3000f
-                        if (hoverMs >= 3000L) unlockReady = true
-                    }
-                } else {
-                    if (unlockReady) {
-                        leaveMs += 100L
-                        if (leaveMs >= 1200L) { unlockReady = false; hoverMs = 0L; unlockProgress = 0f; leaveMs = 0L }
-                    } else if (hoverMs > 0L) {
-                        hoverMs = 0L; unlockProgress = 0f
-                    }
-                }
-            }
-        }
-        LaunchedEffect(Unit) {
-            snapshotFlow { ws.position }.collect { p ->
-                if (p is androidx.compose.ui.window.WindowPosition.Absolute) { DeskLyric.x = p.x.value.toInt(); DeskLyric.y = p.y.value.toInt(); DeskLyric.save() }
-            }
-        }
-        NekoTheme {
-            val body = @Composable {
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
-                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { hover = true }
-                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Exit) { hover = false }) {
-                    DeskLyricView(hover, unlockReady, unlockProgress) { DeskLyric.on = false; DeskLyric.save() }
-                }
-            }
-            if (DeskLyric.locked) body() else WindowDraggableArea { body() }
         }
     }
 }

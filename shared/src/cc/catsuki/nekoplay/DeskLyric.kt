@@ -33,6 +33,9 @@ object DeskLyric {
     var locked by mutableStateOf(false)      // 锁定：不能拖动，鼠标点击穿透
     var size by mutableIntStateOf(30)
     var x by mutableIntStateOf(-1); var y by mutableIntStateOf(-1)
+    var width by mutableIntStateOf(860); var height by mutableIntStateOf(140)
+    /** 当前选中的桌面歌词样式：空串 = NEKOPLAY 经典，否则为 "<pid>:<overlayId>" */
+    var styleKey by mutableStateOf("")
     var notify by mutableStateOf(false)      // 手机：通知栏 / 状态栏歌词
     var showTr by mutableStateOf(true)       // 兼容旧字段：true = 译文优先
     var lineMode by mutableIntStateOf(1)     // 0 单行 / 1 双行(译文优先) / 2 双行(下一句)
@@ -50,6 +53,8 @@ object DeskLyric {
     fun load() {
         on = k.getBoolean("dl_on", false); locked = k.getBoolean("dl_lock", false); size = k.getInt("dl_size", 30).coerceIn(18, 60)
         x = k.getInt("dl_x", -1); y = k.getInt("dl_y", -1); notify = k.getBoolean("lyric_notify", false); showTr = k.getBoolean("dl_tr", true)
+        width = k.getInt("dl_w", 860).coerceAtLeast(320); height = k.getInt("dl_h", 140).coerceAtLeast(80)
+        styleKey = k.getString("dl_style", "") ?: ""
         lineMode = k.getInt("dl_lines", if (showTr) 1 else 2).coerceIn(0, 2)
         align = k.getInt("dl_align", 0).coerceIn(0, 2)
         colorIdx = k.getInt("dl_color", 0).coerceIn(0, COLORS.lastIndex)
@@ -62,12 +67,19 @@ object DeskLyric {
     fun save() {
         showTr = lineMode == 1
         k.edit().putBoolean("dl_on", on).putBoolean("dl_lock", locked).putInt("dl_size", size)
-            .putInt("dl_x", x).putInt("dl_y", y).putBoolean("lyric_notify", notify).putBoolean("dl_tr", showTr)
+            .putInt("dl_x", x).putInt("dl_y", y).putInt("dl_w", width).putInt("dl_h", height).putString("dl_style", styleKey)
+            .putBoolean("lyric_notify", notify).putBoolean("dl_tr", showTr)
             .putInt("dl_lines", lineMode).putInt("dl_align", align).putInt("dl_color", colorIdx)
             .putBoolean("dl_bold", bold).putBoolean("dl_stroke", stroke).putBoolean("dl_kara", karaoke)
             .putFloat("dl_alpha", textAlpha).putFloat("dl_bg", bgAlpha).apply()
     }
-    fun resetPos() { x = -1; y = -1; save(); resetRev++ }
+    fun resetPos() { x = -1; y = -1; width = 860; height = 140; save(); resetRev++ }
+
+    /** 当前生效的桌面歌词插件样式（surface: 'desklyric'）；未选中或插件已停用时返回 null（回落经典样式） */
+    fun activePluginOverlay(): PluginExtV4.OverlaySpec? {
+        if (styleKey.isEmpty()) return null
+        return PluginExtV4.deskLyricOverlays().firstOrNull { it.fullKey == styleKey }
+    }
 
     /** 当前一句和下一句（或翻译），给通知栏用 */
     fun lineAt(lines: List<LyricLine>, pos: Long): Pair<String, String>? {
@@ -81,6 +93,15 @@ object DeskLyric {
 
 /** 设置页里的桌面歌词详细配置项 */
 fun LazyListScope.deskLyricSettings(p: Pal) {
+    val pluginStyles = PluginExtV4.deskLyricOverlays()
+    if (pluginStyles.isNotEmpty()) item(key = "dl_style_picker") {
+        val labels = listOf(tr("NEKOPLAY 经典")) + pluginStyles.map { it.title }
+        val keys = listOf("") + pluginStyles.map { it.fullKey }
+        val sel = keys.indexOf(DeskLyric.styleKey).coerceAtLeast(0)
+        SetLine("桌面歌词样式", "经典样式与已启用插件样式共用同一个悬浮窗；插件停用或异常时自动回落经典样式") {
+            ChipRow(labels, sel) { i -> DeskLyric.styleKey = keys[i]; DeskLyric.save() }
+        }
+    }
     item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
     item {
         SetLine("桌面歌词字号", "悬浮歌词主句大小（18–60）") {

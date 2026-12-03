@@ -1,0 +1,167 @@
+package cc.catsuki.nekoplay
+
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import java.awt.Rectangle
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Plugin API v4 运行时与桌面宿主测试：layout(ctx)、护栏降级、surface 互斥、跨屏边界、全局快捷键 */
+class PluginOverlayRuntimeTest {
+    private fun plugin(id: String, perms: String, body: String) = """
+        // @id $id
+        // @name $id
+        // @type feature
+        // @version 1.0.0
+        // @api 4
+        // @permissions $perms
+        $body
+    """.trimIndent()
+
+    @Test fun dynamicLayoutBuildsCtxAndProducesTree() = runBlocking {
+        TestEnv.init()
+        PluginOverlayRuntime.clearAll()
+        val s = Plugins.importAll(plugin("_rt_dyn", "storage, overlay, player.read", """
+            nk.registerFeature({
+              overlays: [{
+                id: 'qq', surface: 'desklyric', title: '动态歌词测试', defaultSize: [860, 170], minSize: [460, 132],
+                layout(ctx) {
+                  return {
+                    type: 'column',
+                    children: [
+                      { type: 'text', text: ctx.reason + ':' + ctx.index + '/' + ctx.total + ':' + (ctx.line ? ctx.line.text : ctx.fallback) },
+                      { type: 'text', text: ctx.theme.accent + ':' + ctx.settings.scale },
+                    ]
+                  };
+                }
+              }],
+              settings: [{ section: 'lyric', key: 'scale', type: 'slider', title: '缩放', min: 0.8, max: 1.2, default: 1.0 }],
+            });
+        """.trimIndent()))
+        try {
+            val ovs = PluginExtV4.deskLyricOverlays().filter { it.pid == s.id }
+            assertEquals(1, ovs.size)
+            assertTrue(ovs[0].dynamicLayout)
+            assertEquals("desklyric", ovs[0].surface)
+            assertTrue(PluginExtV4.standaloneOverlays().none { it.pid == s.id })
+
+            DeskLyric.styleKey = ovs[0].fullKey
+            assertEquals(ovs[0].fullKey, DeskLyric.activePluginOverlay()?.fullKey)
+
+            val session = PluginOverlayRuntime.session(ovs[0])
+            assertNull(session.state.value.tree)
+            assertFalse(session.state.value.fallback)
+
+            val snap = PluginOverlayRuntime.Snapshot(
+                widthDp = 860, heightDp = 170, playing = true,
+                track = Track("t1", "晴天", "周杰伦", "叶惠美", 260_000L, null),
+                lines = listOf(LyricLine(0L, "故事的小黄花", "Little yellow flower"), LyricLine(4000L, "从出生那年就飘着", null)),
+                index = 0, posMs = 1200L, theme = PluginOverlayRuntime.ThemeInfo(true, "#31C27C"),
+            )
+            session.evaluate("init", snap)
+            val st = session.state.value
+            assertFalse(st.fallback)
+            assertNotNull(st.tree)
+            val kids = st.tree.getJSONArray("children")
+            assertEquals("init:0/2:故事的小黄花", kids.getJSONObject(0).getString("text"))
+            assertEquals("#31C27C:1", kids.getJSONObject(1).getString("text"))
+        } finally {
+            DeskLyric.styleKey = ""
+            PluginOverlayRuntime.clearAll()
+            Plugins.delete(s.id)
+        }
+    }
+
+    @Test fun validateTreeLimitsAndThreeStrikeFallback() = runBlocking {
+        TestEnv.init()
+        PluginOverlayRuntime.clearAll()
+        // 超过 500 字文本不合法
+        assertNotNull(PluginOverlayRuntime.validateTree(JSONObject().put("type", "text").put("text", "a".repeat(501))))
+        // 超过深度 8 不合法
+        var deep = JSONObject().put("type", "text").put("text", "leaf")
+        repeat(8) { deep = JSONObject().put("type", "column").put("children", JSONArray().put(deep)) }
+        assertNotNull(PluginOverlayRuntime.validateTree(deep))
+
+        // 连续 3 次返回不合法树：前 2 次保留上一帧，第 3 次降级，换歌重试恢复
+        val s = Plugins.importAll(plugin("_rt_fail", "storage, overlay", """
+            let mode = 'ok';
+            nk.registerFeature({
+              overlays: [{
+                id: 'f', title: 'fail test',
+                layout(ctx) {
+                  if (mode === 'bad') return { type: 'text', text: 'x'.repeat(600) };
+                  return { type: 'text', text: 'good:' + ctx.reason };
+                }
+              }],
+              setMode(m) { mode = m; return mode; }
+            });
+        """.trimIndent()))
+        try {
+            val spec = PluginExtV4.overlaysOf(s).first()
+            val session = PluginOverlayRuntime.session(spec)
+            val snap = PluginOverlayRuntime.Snapshot()
+            session.evaluate("init", snap)
+            assertEquals("good:init", session.state.value.tree?.getString("text"))
+
+            s.call("setMode", "bad")
+            session.evaluate("line", snap)
+            assertFalse(session.state.value.fallback)
+            assertEquals("good:init", session.state.value.tree?.getString("text")) // 第 1 次保留上一帧
+            session.evaluate("line", snap)
+            assertFalse(session.state.value.fallback)
+            assertEquals("good:init", session.state.value.tree?.getString("text")) // 第 2 次保留上一帧
+            session.evaluate("line", snap)
+            assertTrue(session.state.value.fallback) // 第 3 次降级
+            assertNull(session.state.value.tree)
+
+            // 恢复正常后，换歌触发重试可恢复
+            s.call("setMode", "ok")
+            session.evaluate("track", snap)
+            assertFalse(session.state.value.fallback)
+            assertEquals("good:track", session.state.value.tree?.getString("text"))
+        } finally {
+            PluginOverlayRuntime.clearAll()
+            Plugins.delete(s.id)
+        }
+    }
+
+    @Test fun visibleOverlayBoundsProtectsOffscreenAndSnaps() {
+        val screen = Rectangle(0, 0, 1920, 1080)
+        val offRight = visibleOverlayBounds(Rectangle(5000, 200, 600, 140), screen, snap = false)
+        assertTrue(offRight.x <= 1920 - 40)
+        val nearLeft = visibleOverlayBounds(Rectangle(8, 200, 600, 140), screen, snap = true)
+        assertEquals(0, nearLeft.x)
+    }
+
+    @Test fun hotkeysParsePermissionGateAndConflictDetection() = runBlocking {
+        TestEnv.init()
+        val c = PluginHotkeys.parse("Ctrl+Alt+D")
+        assertNotNull(c)
+        assertEquals(PluginHotkeys.MOD_CTRL or PluginHotkeys.MOD_ALT, c.modifiers)
+        assertEquals('D'.code, c.vk)
+        assertNull(PluginHotkeys.parse("D")) // 缺少修饰键
+
+        val noPerm = Plugins.importAll(plugin("_hk_no", "storage", """
+            nk.registerFeature({ commands: [{ id: 'a', title: 'A', defaultHotkey: 'Ctrl+Alt+D', action: 'player.toggle' }] });
+        """.trimIndent()))
+        val p1 = Plugins.importAll(plugin("_hk_1", "storage, hotkeys", """
+            nk.registerFeature({ commands: [{ id: 'a', title: 'A', defaultHotkey: 'Ctrl+Alt+D', action: 'player.toggle' }] });
+        """.trimIndent()))
+        val p2 = Plugins.importAll(plugin("_hk_2", "storage, hotkeys", """
+            nk.registerFeature({ commands: [{ id: 'b', title: 'B', defaultHotkey: 'Ctrl+Alt+D', action: 'player.next' }] });
+        """.trimIndent()))
+        try {
+            val (bindings, errs) = PluginHotkeys.activeBindings()
+            assertTrue(bindings.none { it.pid == noPerm.id })
+            assertEquals(1, bindings.count { it.chord.normalized == "Ctrl+Alt+D" })
+            assertTrue(errs.keys.any { it.startsWith("_hk_") })
+        } finally {
+            Plugins.delete(noPerm.id); Plugins.delete(p1.id); Plugins.delete(p2.id)
+        }
+    }
+}

@@ -111,10 +111,12 @@ class PluginApiV4Test {
         assertFalse("lan" in inspect.declared, "v1 legacy scripts must not receive implicit lan permission")
     }
     @Test fun hostDoesNotAdvertiseUnwiredCapabilities() {
-        // nk.host.has(x) 返回 true 必须真实生效：命令 / 插槽 / 全局快捷键接上宿主前不对外声明
-        assertFalse("commands" in PluginBridge.FEATURES)
+        // nk.host.has(x) 返回 true 必须真实生效：未接上的 ui.slots 不对外声明，已接上的能力正常声明
         assertFalse("ui.slots" in PluginBridge.FEATURES)
-        assertTrue(PluginPerms.ALL.none { it.id == "hotkeys" })
+        assertTrue("commands" in PluginBridge.FEATURES)
+        assertTrue("overlay.surface" in PluginBridge.FEATURES)
+        assertTrue("overlay.layoutFn" in PluginBridge.FEATURES)
+        assertTrue(PluginPerms.ALL.any { it.id == "hotkeys" })
         assertTrue("overlay.window" in PluginBridge.FEATURES)
     }
 

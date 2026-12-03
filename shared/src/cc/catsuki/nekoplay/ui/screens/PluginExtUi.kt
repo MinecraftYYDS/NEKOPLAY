@@ -111,7 +111,14 @@ fun LazyListScope.pluginSettingsSection(section: String, p: Pal, nav: Nav) {
 
 /** 声明式悬浮窗内容渲染器：60fps 原生驱动歌词与进度绑定，鼠标移开自动跳过底板与工具栏绘制 */
 @Composable
-fun PluginOverlayContent(spec: PluginExtV4.OverlaySpec, hovered: Boolean, locked: Boolean, onAction: (String) -> Unit) {
+fun PluginOverlayContent(spec: PluginExtV4.OverlaySpec, hovered: Boolean, locked: Boolean, onAction: (String) -> Unit) =
+    PluginOverlayTreeContent(spec, spec.layout, hovered, locked, onAction)
+
+/** 渲染由 PluginOverlayRuntime 产出的单棵节点树（静态 JSON 与 layout(ctx) 统一入口） */
+@Composable
+fun PluginOverlayTreeContent(
+    spec: PluginExtV4.OverlaySpec, tree: JSONObject, hovered: Boolean, locked: Boolean, onAction: (String) -> Unit,
+) {
     PluginExtV4.storeRev
     val st by Engine.state.collectAsState()
     val pos by Engine.position.collectAsState()
@@ -129,7 +136,7 @@ fun PluginOverlayContent(spec: PluginExtV4.OverlaySpec, hovered: Boolean, locked
         track = track, lyricCurrent = curLine?.text.orEmpty(), lyricNext = nextLine?.text.orEmpty(),
         lyricTranslation = curLine?.tr.orEmpty(),
     )
-    OverlayNodeView(spec.layout, ctx, l, curIdx, effPos, onAction, Modifier.fillMaxSize())
+    OverlayNodeView(tree, ctx, l, curIdx, effPos, onAction, Modifier.fillMaxSize())
 }
 
 @Composable

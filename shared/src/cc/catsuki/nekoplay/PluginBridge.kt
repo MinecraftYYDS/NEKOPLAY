@@ -27,7 +27,7 @@ object PluginBridge {
         "timer", "entries.nav", "entries.home", "actions.track", "events.track", "events.play", "events.like",
         "nodes.switch", "nodes.slider", "nodes.select", "nodes.input", "nodes.image", "nodes.item", "nodes.progress", "nodes.tracks",
         "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track", "meters.bar",
-        "overlay.window", "settings.section", "tray.menu", "layout.tokens", "lyric.binding",
+        "overlay.window", "overlay.surface", "overlay.layoutFn", "settings.section", "tray.menu", "commands", "layout.tokens", "lyric.binding",
     )
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
@@ -203,12 +203,34 @@ object PluginBridge {
             toggle: (id) => __nk3.overlay('toggle', String(id), null), lock: (id, v) => __nk3.overlay('lock', String(id), v == null ? null : !!v),
             reset: (id) => __nk3.overlay('reset', String(id), null), state: (id) => JSON.parse(__nk3.overlay('state', String(id), null) || '{}') };
           nk.command = { run: (id) => __nk3.cmd(String(id)) };
+          const __origInvoke = globalThis.__invoke;
+          globalThis.__invoke = async (fn, args) => {
+            if (fn === '__overlayLayout') {
+              const a = JSON.parse(args);
+              return globalThis.__overlayLayout(a[0], a[1]);
+            }
+            return __origInvoke(fn, args);
+          };
+          globalThis.__overlayLayout = (id, ctxJson) => {
+            const s = globalThis.source || {};
+            const ovs = Array.isArray(s.overlays) ? s.overlays : [];
+            const ov = ovs.find(x => x && x.id === id);
+            if (!ov || typeof ov.layout !== 'function') return null;
+            const ctx = typeof ctxJson === 'string' ? JSON.parse(ctxJson) : (ctxJson || {});
+            const node = ov.layout(ctx);
+            return (node && typeof node === 'object') ? JSON.stringify(node) : null;
+          };
           globalThis.__contrib = () => { const s = globalThis.source || {};
             const arr = (v) => Array.isArray(v) ? v : [];
             const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+            const ovs = arr(s.overlays).map(o => {
+              if (!o || typeof o !== 'object') return o;
+              const dyn = typeof o.layout === 'function';
+              return Object.assign({}, o, { dynamicLayout: dyn, layout: dyn ? {} : obj(o.layout) });
+            });
             return JSON.stringify({ entries: arr(s.entries), actions: arr(s.actions), menu: obj(s.menu),
               meters: arr(s.meters), presets: arr(s.presets),
-              overlays: arr(s.overlays), settings: arr(s.settings), tray: arr(s.tray),
+              overlays: ovs, settings: arr(s.settings), tray: arr(s.tray),
               commands: arr(s.commands), slots: arr(s.slots), layoutTokens: obj(s.layoutTokens) }); };
         })();
     """.trimIndent()

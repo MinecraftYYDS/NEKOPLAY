@@ -72,7 +72,9 @@ class PluginScriptsTest {
             try {
                 assertEquals(f.nameWithoutExtension, s.id, "${f.name} 的 @id 要和文件名一致")
                 assertTrue(s.name.isNotBlank() && Regex("""^\d+\.\d+\.\d+$""").matches(s.version))
-                if (s.isFeature) assertTrue(s.caps.isNotEmpty()) else assertTrue(s.has("search") && s.has("stream"))
+                if (s.isMeter) assertTrue((s.contrib.optJSONArray("meters")?.length() ?: 0) > 0)
+                else if (s.isFeature) assertTrue(s.caps.isNotEmpty() || (s.contrib.optJSONArray("overlays")?.length() ?: 0) > 0)
+                else assertTrue(s.has("search") && s.has("stream"))
             } finally { Plugins.delete(s.id) }
             val e = assertNotNull(byId[s.id], "index.json 缺少 ${f.name}")
             assertEquals(s.version, e.getString("version"))
