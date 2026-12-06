@@ -130,7 +130,7 @@ import kotlinx.coroutines.launch
         }
         val caps = inst?.let { s -> CAP_NAMES.filterKeys { s.has(it) }.values.map { tr(it) } +
             PluginBridge.entriesOf(s).map { "${tr("入口")}：${it.title}" } + PluginBridge.actionsOf(s).map { "${tr("菜单")}：${it.title}" } + PluginBridge.menuHiddenOf(s).map { "${tr("隐藏菜单")}：$it" } +
-            listOfNotNull(if (s.background) tr("常驻后台") else null) }.orEmpty()
+            listOfNotNull(if (s.background) tr("常驻后台") else null) + hotkeyCaps(s) }.orEmpty()
         if (caps.isNotEmpty()) item {
             Column(Modifier.padding(top = 26.dp)) {
                 TagRow("CAPABILITIES", 12.dp); Spacer(Modifier.height(10.dp))
@@ -224,4 +224,11 @@ import kotlinx.coroutines.launch
         }
         T(hint, 11, p.s, lines = 2, modifier = Modifier.padding(top = 4.dp))
     }
+}
+
+/** 插件声明的全局快捷键和注册状态（写法不对、冲突、被别的程序占用都在这里看到） */
+private fun hotkeyCaps(s: JsSource): List<String> = PluginExtV4.commandsOf(s).filter { it.defaultHotkey.isNotBlank() }.map { cmd ->
+    val keys = PluginHotkeys.parse(cmd.defaultHotkey)?.normalized ?: cmd.defaultHotkey
+    val st = PluginHotkeys.statusOf(s, cmd)
+    "${tr("快捷键")}：${cmd.title} $keys" + if (st.isEmpty()) "" else " · ${tr(st)}"
 }

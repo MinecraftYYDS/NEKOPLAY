@@ -53,10 +53,12 @@ private fun defaultKey(list: List<PluginExtV4.SettingSpec>, key: String): String
             SetLine(spec.title, spec.desc) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        NSlider(v, spec.min..spec.max, onDone = { changed(v) }) { nv -> PluginExtV4.writeStore(pid, spec.key, nv) }
+                        NSlider(v, spec.min..spec.max, onDone = { changed(v) }) { nv ->
+                            PluginExtV4.writeStore(pid, spec.key, PluginView.snapStep(nv, spec.min, spec.max, spec.step))
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
-                    T(if (spec.step >= 1f) "${v.toInt()}" else "%.2f".format(v), 13, p.p, 700, mono = true)
+                    T(if (PluginView.sliderWhole(spec.min, spec.max, spec.step)) "${v.toInt()}" else "%.2f".format(v), 13, p.p, 700, mono = true)
                 }
             }
         }

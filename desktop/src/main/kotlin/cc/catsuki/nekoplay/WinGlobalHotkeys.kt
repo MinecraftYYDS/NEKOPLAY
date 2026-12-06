@@ -104,9 +104,9 @@ private class WinPluginHotkeyWorker {
                 val fullId = "${b.pid}:${b.commandId}"
                 if (ok) {
                     registered[id] = b
-                    statusOut[fullId] = "已注册（${b.chord.normalized}）"
+                    statusOut[fullId] = PluginHotkeys.ST_OK
                 } else {
-                    statusOut[fullId] = "注册失败，可能已被其他程序占用（${b.chord.normalized}）"
+                    statusOut[fullId] = PluginHotkeys.ST_BUSY
                 }
             }
             EventQueue.invokeLater { PluginHotkeys.statuses = statusOut }

@@ -140,7 +140,7 @@ internal object I18nDict {
         "只统计这台设备上的播放" to "Tracks playback on this device only", "今天" to "Today", "7 天" to "7 Days", "30 天" to "30 Days",
         "WebDAV 备份" to "WebDAV Backup", "备份到网盘" to "Back Up", "从网盘恢复" to "Restore", "处理中…" to "Working…",
         "拖动实时预览界面缩放，松手无感切回原生清晰渲染；小屏手机调小能看到更多内容" to "Drag for live GPU zoom preview; release for crisp native density",
-    )
+    ) + I18nPluginDict.en
 
     val ja: Map<String, String> = mapOf(
         // ナビゲーション
@@ -278,7 +278,7 @@ internal object I18nDict {
         "只统计这台设备上的播放" to "この端末での再生のみを集計します", "今天" to "今日", "7 天" to "7日間", "30 天" to "30日間",
         "WebDAV 备份" to "WebDAV バックアップ", "备份到网盘" to "バックアップ", "从网盘恢复" to "復元", "处理中…" to "処理中…",
         "拖动实时预览界面缩放，松手无感切回原生清晰渲染；小屏手机调小能看到更多内容" to "ドラッグ中は GPU でリアルタイム拡大縮小し、離すとネイティブ描画に切替えます",
-    )
+    ) + I18nPluginDict.ja
 
     /** 繁體中文慣用語詞映射（優先於字表轉換） */
     val zhTw: Map<String, String> = mapOf(

@@ -1,6 +1,7 @@
 package cc.catsuki.nekoplay
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -162,8 +163,43 @@ class PluginOverlayRuntimeTest {
             assertTrue(bindings.none { it.pid == noPerm.id })
             assertEquals(1, bindings.count { it.chord.normalized == "Ctrl+Alt+D" })
             assertTrue(errs.keys.any { it.startsWith("_hk_") })
+            assertEquals(PluginHotkeys.ST_CONFLICT, errs["${p2.id}:b"])
+            // 详情页的状态：没权限、平台不支持（测试环境没有热键线程）
+            assertEquals(PluginHotkeys.ST_NO_PERM, PluginHotkeys.statusOf(noPerm, PluginExtV4.commandsOf(noPerm).first()))
+            val prevAvail = PluginHotkeys.available
+            PluginHotkeys.available = false
+            assertEquals(PluginHotkeys.ST_UNSUPPORTED, PluginHotkeys.statusOf(p1, PluginExtV4.commandsOf(p1).first()))
+            PluginHotkeys.available = true
+            PluginHotkeys.statuses = mapOf("${p1.id}:a" to PluginHotkeys.ST_OK)
+            assertEquals(PluginHotkeys.ST_OK, PluginHotkeys.statusOf(p1, PluginExtV4.commandsOf(p1).first()))
+            PluginHotkeys.available = prevAvail; PluginHotkeys.statuses = emptyMap()
         } finally {
             Plugins.delete(noPerm.id); Plugins.delete(p1.id); Plugins.delete(p2.id)
+        }
+    }
+
+    @Test fun firstEvaluationReportsInitEvenWhenOtherTriggersFollow() = runBlocking {
+        TestEnv.init()
+        PluginOverlayRuntime.clearAll()
+        val s = Plugins.importAll(plugin("_rt_init", "storage, overlay, player.read", """
+            nk.registerFeature({ overlays: [{ id: 'i', title: 'i', layout(ctx) { return { type: 'text', text: ctx.reason }; } }] });
+        """.trimIndent()))
+        try {
+            val session = PluginOverlayRuntime.session(PluginExtV4.overlaysOf(s).first())
+            val snap = PluginOverlayRuntime.Snapshot()
+            suspend fun next(after: Long): String {
+                kotlinx.coroutines.withTimeout(3000) { session.state.first { it.rev > after && it.tree != null } }
+                return session.state.value.tree!!.getString("text")
+            }
+            // 宿主首次组合时这几个时机同一帧一起触发
+            for (r in listOf("init", "track", "line", "settings", "play", "theme")) session.trigger(r, snap)
+            assertEquals("init", next(0))
+            val rev = session.state.value.rev
+            session.trigger("theme", snap)
+            assertEquals("theme", next(rev))
+        } finally {
+            PluginOverlayRuntime.clearAll()
+            Plugins.delete(s.id)
         }
     }
 

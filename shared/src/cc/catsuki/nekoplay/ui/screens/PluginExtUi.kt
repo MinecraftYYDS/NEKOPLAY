@@ -112,6 +112,8 @@ internal fun OverlayNodeView(node: JSONObject, f: OverlayFrame, modifier: Modifi
 }
 
 @Composable private fun OverlayToolbar(node: JSONObject, f: OverlayFrame, mod: Modifier) {
+    // 按钮文字默认白色；toolbar 和单个按钮都可以写 color（颜色或主题变量，能力名 view.toolbarColor）
+    val barColor = nodeColor(node.optString("color"), Color.White)
     Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         for (it in children(node, "items")) {
             if (!PluginBindings.evalBool(it.optString("visibleWhen"), f.ctx)) continue
@@ -121,7 +123,7 @@ internal fun OverlayNodeView(node: JSONObject, f: OverlayFrame, modifier: Modifi
             val label = PluginBindings.evalText(it.optString("label"), f.ctx)
             val base = Modifier.height(26.dp).padding(horizontal = 3.dp).background(if (active) c.p.copy(alpha = .35f) else Color.Transparent)
             Box((if (enabled) base.press(.92f) { f.onAction(act) } else base.alpha(.35f)).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                T(label, 11, Color.White, 700, mono = true)
+                T(label, 11, nodeColor(it.optString("color"), barColor), 700, mono = true)
             }
         }
     }

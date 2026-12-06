@@ -98,8 +98,13 @@ object PluginExtV4 {
         fun setLocked(locked: Boolean?)
         fun reset()
         fun state(fullKey: String): JSONObject
+        /** 选中的样式属于 pid 且不在 keep 里时回落经典样式 */
+        fun release(pid: String, keep: Set<String>)
     }
     @Volatile var deskSurface: DeskSurface? = null
+
+    /** 插件停用、卸载、收回 overlay 权限，或新版本不再提供选中的样式：回落经典样式，之后不自动切回（5.1） */
+    fun releaseDeskStyles(pid: String, keep: Set<String> = emptySet()) { deskSurface?.release(pid, keep) }
 
     private fun isDeskSurface(pid: String, id: String): Boolean =
         Plugins.get(pid)?.let { s -> overlaysOf(s).any { it.id == id && it.surface == "desklyric" } } == true
@@ -159,10 +164,11 @@ object PluginExtV4 {
     fun settingsOf(s: JsSource): List<SettingSpec> = s.contrib.optJSONArray("settings").objs().mapNotNull { o ->
         val key = o.optString("key").ifEmpty { o.optString("id") }.ifEmpty { return@mapNotNull null }
         val defVal = o.opt("default")?.takeIf { it != JSONObject.NULL }?.let { if (it is String) JSONObject.quote(it) else it.toString() }
+        val (lo, hi) = PluginView.sliderRange(o.optDouble("min", 0.0).toFloat(), o.optDouble("max", 100.0).toFloat())
         SettingSpec(
             s.id, o.optString("section").lowercase().ifEmpty { "adv" }, key, o.optString("type").lowercase().ifEmpty { "switch" },
             o.optString("title").ifEmpty { key }, o.optString("desc"), defVal,
-            o.optDouble("min", 0.0).toFloat(), o.optDouble("max", 100.0).toFloat(),
+            lo, hi,
             o.optDouble("step", 1.0).toFloat().coerceAtLeast(0.01f), PluginView.parseOptions(o.optJSONArray("options")),
             o.optString("action"), o.optString("visibleWhen"), o.optJSONObject("when"),
             o.optInt("count", 5).coerceIn(2, 6), o.optInt("maxLength", 200).coerceIn(1, 200),

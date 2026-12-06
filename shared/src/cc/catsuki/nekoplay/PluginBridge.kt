@@ -28,7 +28,8 @@ object PluginBridge {
         "nodes.switch", "nodes.slider", "nodes.select", "nodes.input", "nodes.image", "nodes.item", "nodes.progress", "nodes.tracks",
         "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track", "meters.bar",
         "overlay.window", "overlay.surface", "overlay.layoutFn", "settings.section", "tray.menu", "commands", "layout.tokens", "lyric.binding",
-        "view.box", "view.style", "view.fit", "view.sweep", "view.live", "view.transition", "settings.when", "settings.color", "settings.text",
+        "view.box", "view.style", "view.fit", "view.sweep", "view.live", "view.transition", "view.toolbarColor",
+        "settings.when", "settings.color", "settings.text",
     )
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
@@ -219,6 +220,7 @@ object PluginBridge {
             if (!ov || typeof ov.layout !== 'function') return null;
             const ctx = typeof ctxJson === 'string' ? JSON.parse(ctxJson) : (ctxJson || {});
             const node = ov.layout(ctx);
+            if (node && typeof node.then === 'function') throw new Error('layout(ctx) 要同步返回节点树，不能写成 async 函数');
             return (node && typeof node === 'object') ? JSON.stringify(node) : null;
           };
           globalThis.__contrib = () => { const s = globalThis.source || {};

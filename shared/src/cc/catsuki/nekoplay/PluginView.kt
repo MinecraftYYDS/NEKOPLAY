@@ -155,6 +155,22 @@ object PluginView {
         }
     }
 
+    /** 滑块上下限：写反时交换，相等时上限加 1，界面不会除以零、coerceIn 不会抛异常 */
+    fun sliderRange(min: Float, max: Float): Pair<Float, Float> {
+        val lo = minOf(min, max); val hi = maxOf(min, max)
+        return lo to (if (hi > lo) hi else lo + 1f)
+    }
+
+    /** 拖动时按 step 从 min 起对齐并去掉浮点尾数；step 不小于整个范围时（多半是没写 step）只去尾数 */
+    fun snapStep(v: Float, min: Float, max: Float, step: Float): Float {
+        val x = v.toDouble().coerceIn(min.toDouble(), max.toDouble())
+        val snapped = if (step > 0f && step < max - min) (min + kotlin.math.round((x - min) / step) * step).coerceIn(min.toDouble(), max.toDouble()) else x
+        return (kotlin.math.round(snapped * 10000.0) / 10000.0).toFloat()
+    }
+
+    /** 滑块数值显示：上下限和 step 都是整数时显示整数，否则两位小数 */
+    fun sliderWhole(min: Float, max: Float, step: Float): Boolean = step >= 1f && min % 1f == 0f && max % 1f == 0f
+
     /** when: { key: value }，所有键的当前值都等于给定值才显示 */
     fun whenMatches(cond: JSONObject?, read: (String) -> String?): Boolean {
         if (cond == null) return true

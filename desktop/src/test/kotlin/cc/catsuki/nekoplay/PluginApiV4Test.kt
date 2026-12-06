@@ -118,7 +118,7 @@ class PluginApiV4Test {
         assertTrue("overlay.layoutFn" in PluginBridge.FEATURES)
         assertTrue(PluginPerms.ALL.any { it.id == "hotkeys" })
         assertTrue("overlay.window" in PluginBridge.FEATURES)
-        assertTrue(listOf("view.style", "view.fit", "view.sweep", "settings.color").all { it in PluginBridge.FEATURES })
+        assertTrue(listOf("view.style", "view.fit", "view.sweep", "view.toolbarColor", "settings.color").all { it in PluginBridge.FEATURES })
     }
 
     @Test fun onlyApiV1IsMarkedLegacy() {

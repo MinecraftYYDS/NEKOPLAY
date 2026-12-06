@@ -93,6 +93,9 @@ object DeskLyric {
         override fun state(fullKey: String): org.json.JSONObject = org.json.JSONObject()
             .put("surface", "desklyric").put("selected", selected(fullKey)).put("visible", on && selected(fullKey))
             .put("locked", locked).put("x", x).put("y", y).put("width", width).put("height", height)
+        override fun release(pid: String, keep: Set<String>) {
+            if (styleKey.startsWith("$pid:") && styleKey !in keep) { styleKey = ""; save() }
+        }
     }
 
     /** 当前一句和下一句（或翻译），给通知栏用 */
@@ -213,22 +216,9 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
             // 控制条：正常悬停显示完整工具栏；锁定后悬停 3 秒显示解锁与回正，悬停计时期间显示柔和倒计时条
             Row(Modifier.height(30.dp).align(Alignment.CenterHorizontally).graphicsLayer { alpha = if (showUnlockHint) .9f else panel.value }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable fun I(icon: String, on: Boolean = false, act: () -> Unit) = Box(Modifier.size(30.dp).press(.92f) { act() }.background(if (on) p.p else Color.Transparent).nbf(1.dp, p.k), contentAlignment = Alignment.Center) { NIcon(icon, 15.dp, if (on) Color.White else p.k) }
-                @Composable fun L(label: String, on: Boolean = false, act: () -> Unit) = Box(Modifier.height(30.dp).defaultMinSize(minWidth = 30.dp).press(.92f) { act() }.background(if (on) p.p else Color.Transparent).nbf(1.dp, p.k).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { T(trKnown(label), 12, if (on) Color.White else p.k, 700, mono = true) }
+                @Composable fun L(label: String, on: Boolean = false, act: () -> Unit) = DeskLabelButton(label, on, act)
                 when {
-                    showUnlock -> {
-                        L("解锁桌面歌词", true) { DeskLyric.locked = false; DeskLyric.save() }
-                        L("回正") { DeskLyric.resetPos() }
-                    }
-                    showUnlockHint -> {
-                        val remain = kotlin.math.ceil((1f - unlockProgress) * 3f).toInt().coerceIn(1, 3)
-                        Column(Modifier.background(p.page.copy(alpha = .85f)).nbf(1.dp, p.k).padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            T(tr("保持悬停 ${remain}s 解锁"), 11, p.k, 700, mono = true)
-                            Spacer(Modifier.height(2.dp))
-                            Box(Modifier.width(96.dp).height(2.dp).background(p.l2)) {
-                                Box(Modifier.fillMaxWidth(unlockProgress.coerceIn(0f, 1f)).fillMaxHeight().background(p.p))
-                            }
-                        }
-                    }
+                    showUnlock || showUnlockHint -> DeskUnlockControls(unlockReady, unlockProgress)
                     panelVisible && !DeskLyric.locked -> {
                         I(NIcons.prev) { Engine.prev() }; I(if (st.playing) NIcons.pause else NIcons.play) { Engine.toggle() }; I(NIcons.next) { Engine.next() }
                         Spacer(Modifier.width(8.dp))
@@ -292,6 +282,32 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                     if (DeskLyric.stroke && showSub) BasicText(subText, style = st2.copy(color = ink, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(DeskLyric.size * .16f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(subText, style = st2.copy(color = Color.White.copy(alpha = .9f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+/** 桌面歌词控制条上的文字按钮 */
+@Composable internal fun DeskLabelButton(label: String, on: Boolean = false, act: () -> Unit) {
+    val p = c
+    Box(Modifier.height(30.dp).defaultMinSize(minWidth = 30.dp).press(.92f) { act() }.background(if (on) p.p else Color.Transparent).nbf(1.dp, p.k)
+        .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { T(trKnown(label), 12, if (on) Color.White else p.k, 700, mono = true) }
+}
+
+/** 锁定后悬停：满 3 秒出现「解锁」和「回正」，之前显示倒计时条。经典样式和插件样式共用，放在 spacedBy 的 Row 里 */
+@Composable internal fun DeskUnlockControls(unlockReady: Boolean, unlockProgress: Float) {
+    if (!DeskLyric.locked) return
+    val p = c
+    if (unlockReady) {
+        DeskLabelButton("解锁桌面歌词", true) { DeskLyric.locked = false; DeskLyric.save() }
+        DeskLabelButton("回正") { DeskLyric.resetPos() }
+    } else if (unlockProgress > 0.1f) {
+        val remain = kotlin.math.ceil((1f - unlockProgress) * 3f).toInt().coerceIn(1, 3)
+        Column(Modifier.background(p.page.copy(alpha = .85f)).nbf(1.dp, p.k).padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            T(tr("保持悬停 ${remain}s 解锁"), 11, p.k, 700, mono = true)
+            Spacer(Modifier.height(2.dp))
+            Box(Modifier.width(96.dp).height(2.dp).background(p.l2)) {
+                Box(Modifier.fillMaxWidth(unlockProgress.coerceIn(0f, 1f)).fillMaxHeight().background(p.p))
             }
         }
     }

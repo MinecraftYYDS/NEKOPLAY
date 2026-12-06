@@ -1,7 +1,7 @@
 # archCheck 规范基线：文件=超长行(>200 字符)数,未翻译 T("中文")数 —— 只允许减少，改善后运行 ./gradlew archBaseline 更新
 Bg.kt=2,4
 Dav.kt=2,0
-DeskLyric.kt=5,1
+DeskLyric.kt=4,1
 Engine.kt=3,0
 Fm.kt=2,1
 Hash.kt=2,0

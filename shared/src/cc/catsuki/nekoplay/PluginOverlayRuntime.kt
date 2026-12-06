@@ -183,6 +183,8 @@ object PluginOverlayRuntime {
         private var revSeq = if (spec.dynamicLayout) 0L else 1L
         private var evalJob: Job? = null
         private var sizeJob: Job? = null
+        /** 首次显示时各时机同一帧一起触发、互相取消；第一次算出结果之前一律按 init 报给脚本 */
+        @Volatile private var initPending = true
 
         internal fun updateSpec(next: PluginExtV4.OverlaySpec) {
             val changed = spec.dynamicLayout != next.dynamicLayout || spec.layout.toString() != next.layout.toString()
@@ -223,7 +225,8 @@ object PluginOverlayRuntime {
 
         private fun scheduleEval(reason: String, snap: Snapshot) {
             evalJob?.cancel()
-            evalJob = parentScope.launch { evaluate(reason, snap) }
+            val r = if (initPending) "init" else reason
+            evalJob = parentScope.launch { evaluate(r, snap) }
         }
 
         /** 供单元测试直接同步验证一次求值 */
@@ -232,7 +235,8 @@ object PluginOverlayRuntime {
             if (!curSpec.dynamicLayout) return
             val src = Plugins.get(curSpec.pid)
             if (src == null || !Plugins.on(curSpec.pid)) {
-                markFallback("插件未启用或已卸载")
+                // 停用 / 卸载不是插件出错，不记到详情页（重新启用后不该看到过时的错误）
+                markFallback("插件未启用或已卸载", record = false)
                 return
             }
             val ctxJson = buildCtx(curSpec, reason, snap).toString()
@@ -246,6 +250,7 @@ object PluginOverlayRuntime {
                 return
             }
             currentCoroutineContext().ensureActive()
+            initPending = false
             if (rawResult == null) {
                 recordSoftFailure("layout(ctx) 超时或返回空（>${timeoutMs}ms）")
                 return
@@ -275,10 +280,10 @@ object PluginOverlayRuntime {
             // < 3 次：保留上一棵有效节点树，不更新 _state
         }
 
-        private fun markFallback(msg: String) {
+        private fun markFallback(msg: String, record: Boolean = true) {
             failures = MAX_CONSECUTIVE_FAILURES
             lastError = msg
-            recordFallback(spec, msg)
+            if (record) recordFallback(spec, msg)
             _state.value = OverlayTreeState(tree = null, fallback = true, rev = ++revSeq)
         }
 

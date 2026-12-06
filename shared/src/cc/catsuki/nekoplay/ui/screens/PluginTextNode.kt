@@ -70,20 +70,21 @@ private fun TextBody(node: JSONObject, f: OverlayFrame, modifier: Modifier) {
     val strokeSpec = node.optJSONObject("stroke")
     val strokeColor = nodeColor(strokeSpec?.optString("color"), Color(0xCC000000))
     val shadowSpec = node.optJSONObject("shadow")
+    val density = LocalDensity.current
+    // 阴影的 dx / dy / blur 单位是 dp（5.4），换成像素再交给 Shadow
     val shadow = shadowSpec?.let {
-        Shadow(nodeColor(it.optString("color"), Color(0x99000000)), Offset(it.optDouble("dx", 0.0).toFloat(), it.optDouble("dy", 1.0).toFloat()),
-            it.optDouble("blur", 2.0).toFloat().coerceIn(0f, 40f))
+        fun px(k: String, def: Double, lo: Float, hi: Float) = with(density) { it.optDouble(k, def).toFloat().coerceIn(lo, hi).dp.toPx() }
+        Shadow(nodeColor(it.optString("color"), Color(0x99000000)), Offset(px("dx", 0.0, -40f, 40f), px("dy", 1.0, -40f, 40f)), px("blur", 2.0, 0f, 40f))
     }
     val maxLines = node.optInt("maxLines", 1).coerceIn(1, 8)
     val overflow = if (node.optString("overflow", "ellipsis") == "ellipsis") TextOverflow.Ellipsis else TextOverflow.Clip
-    val density = LocalDensity.current
     val strokePx = strokeSpec?.let { with(density) { it.optDouble("width", 2.0).toFloat().coerceIn(0f, 20f).dp.toPx() } } ?: 0f
     val sweep = node.optJSONObject("sweep")
     val sweepFill = sweep?.let { fillBrush(PluginView.parseFill(it.opt("fill")), c.p) }
 
     BoxWithConstraints(modifier.alpha(alphaOf(node)), contentAlignment = boxAlign) {
         val fit = node.optJSONObject("fit")
-        val scale = if (fit != null) fitScale(fit, text, size, weight, family, maxWidth.value, f) else 1f
+        val scale = if (fit != null) fitScale(fit, text, size, weight, family, maxWidth.value, strokePx, f) else 1f
         val style = TextStyle(fontSize = (size * scale).sp, fontWeight = FontWeight(weight), fontFamily = family, textAlign = textAlign)
         // 字形外伸与描边的绘制余量由本体统一留出（#10 的修复对所有样式生效）
         val inset = with(density) { ((size * scale).sp.toPx() * 0.2f + strokePx / 2f).toDp() }
@@ -122,7 +123,7 @@ private fun resolveText(node: JSONObject, f: OverlayFrame): String? {
 
 /** 同组字号：按基准字号量一次单行宽度，报告放得下需要的比例，读回组内统一比例 */
 @Composable
-private fun fitScale(fit: JSONObject, text: String, size: Float, weight: Int, family: FontFamily, maxWidthDp: Float, f: OverlayFrame): Float {
+private fun fitScale(fit: JSONObject, text: String, size: Float, weight: Int, family: FontFamily, maxWidthDp: Float, strokePx: Float, f: OverlayFrame): Float {
     val group = fit.optString("group").ifEmpty { "default" }
     val min = fit.optDouble("min", 0.8).toFloat()
     val measurer = rememberTextMeasurer()
@@ -130,10 +131,12 @@ private fun fitScale(fit: JSONObject, text: String, size: Float, weight: Int, fa
     val owner = remember { Any() }
     val need = remember(text, size, weight, family) {
         measurer.measure(text, TextStyle(fontSize = size.sp, fontWeight = FontWeight(weight), fontFamily = family), maxLines = 1,
-            constraints = Constraints()).size.width.toFloat() * 1.2f // 加上字形外伸余量，与绘制时的 inset 一致
+            constraints = Constraints()).size.width.toFloat()
     }
-    val avail = with(density) { maxWidthDp.dp.toPx() }
-    val ratio = if (need <= 0f) 1f else (avail / need).coerceAtMost(1f)
+    // 绘制时两边各留 字号 × 0.2 + 描边一半（见 TextBody 的 inset），缩放 s 后要满足 s × (need + 0.4 × 字号) + 描边 ≤ 可用宽度
+    val sizePx = with(density) { size.sp.toPx() }
+    val avail = with(density) { maxWidthDp.dp.toPx() } - strokePx
+    val ratio = if (need <= 0f) 1f else (avail / (need + 0.4f * sizePx)).coerceIn(0f, 1f)
     SideEffect { f.fits.report(group, owner, ratio) }
     DisposableEffect(group) { onDispose { f.fits.drop(group, owner) } }
     return f.fits.scale(group, min)

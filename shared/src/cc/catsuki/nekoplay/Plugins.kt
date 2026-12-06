@@ -169,6 +169,7 @@ object Plugins {
             val base = off - id
             if (target?.isMotion == true) base + list.value.filter { it.isMotion && it.id != id }.map { it.id } else base
         } else off + id
+        if (!v) PluginExtV4.releaseDeskStyles(id)
         off = nextOff
         prefs.edit().putStringSet("off", off).apply()
         bump()
@@ -208,6 +209,7 @@ object Plugins {
         if (!s.start()) { rollback(); throw SourceError("脚本运行出错：${s.error}") }
         prefs.edit().putString("origin_$id", origin).apply()
         list.value = list.value.filter { it.id != id } + s
+        PluginExtV4.releaseDeskStyles(id, PluginExtV4.overlaysOf(s).filter { it.surface == "desklyric" }.map { it.fullKey }.toSet())
         val baseOff = off - id
         off = if (s.isMotion) baseOff + list.value.filter { it.isMotion && it.id != id }.map { it.id } else baseOff
         prefs.edit().putStringSet("off", off).apply()
@@ -225,6 +227,7 @@ object Plugins {
         val wasSource = get(id)?.isSource != false
         get(id)?.close()
         File(dir, "$id.js").delete()
+        PluginExtV4.releaseDeskStyles(id)
         PluginPerms.forget(id); prefs.edit().remove("origin_$id").apply()
         list.value = list.value.filter { it.id != id }
         off = off - id; prefs.edit().putStringSet("off", off).apply()

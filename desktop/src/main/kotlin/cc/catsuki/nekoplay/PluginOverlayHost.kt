@@ -220,8 +220,17 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
                         when {
                             treeState.fallback -> DeskLyricView(hover, unlockReady, unlockProgress) { DeskLyric.on = false; DeskLyric.save() }
                             // overlay.lock / hide / reset 经 PluginExtV4.deskSurface 落到这个共用窗口
-                            treeState.tree != null -> PluginOverlayTreeContent(pluginSpec, treeState.tree, hover, DeskLyric.locked) { act ->
-                                dispatchPluginExtAction(pluginSpec.pid, act, Keys.nav, pluginSpec.id)
+                            treeState.tree != null -> {
+                                PluginOverlayTreeContent(pluginSpec, treeState.tree, hover, DeskLyric.locked) { act ->
+                                    dispatchPluginExtAction(pluginSpec.pid, act, Keys.nav, pluginSpec.id)
+                                }
+                                // 锁定后和经典样式一样：悬停 3 秒在窗口里出现解锁按钮，插件不用自己画
+                                if (DeskLyric.locked && (unlockReady || unlockProgress > 0.1f)) {
+                                    Row(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).height(30.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        DeskUnlockControls(unlockReady, unlockProgress)
+                                    }
+                                }
                             }
                         }
                     }

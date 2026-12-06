@@ -69,6 +69,51 @@ class PluginDeskSurfaceTest {
         }
     }
 
+    @Test fun disabledStyleFallsBackAndStaysClassic() = runBlocking {
+        TestEnv.init()
+        val src = """
+            nk.registerFeature({ overlays: [{ id: 'd', surface: 'desklyric', title: 'D', layout(ctx) { return { type: 'text', text: 'x' }; } }] });
+        """.trimIndent()
+        val s = Plugins.importAll(plugin("_desk_off", src))
+        val other = Plugins.importAll(plugin("_desk_other", src))
+        val prevSurface = PluginExtV4.deskSurface
+        val saved = DeskLyric.styleKey
+        PluginExtV4.deskSurface = DeskLyric.pluginSurface
+        val key = "${s.id}:d"
+        try {
+            // 停用：回落经典样式，重新启用也不自动切回
+            DeskLyric.styleKey = key
+            Plugins.set(other.id, false)
+            assertEquals(key, DeskLyric.styleKey, "停用别的插件不影响")
+            Plugins.set(s.id, false)
+            assertEquals("", DeskLyric.styleKey)
+            Plugins.set(s.id, true)
+            assertEquals("", DeskLyric.styleKey)
+            assertNull(DeskLyric.activePluginOverlay())
+            // 收回 overlay 权限
+            DeskLyric.styleKey = key
+            PluginPerms.set(s.id, "storage", false)
+            assertEquals(key, DeskLyric.styleKey, "收回别的权限不影响")
+            PluginPerms.set(s.id, "overlay", false)
+            assertEquals("", DeskLyric.styleKey)
+            PluginPerms.set(s.id, "overlay", true)
+            // 更新：新版本还有这个样式就保留，没有了就回落
+            DeskLyric.styleKey = key
+            Plugins.importAll(plugin("_desk_off", src))
+            assertEquals(key, DeskLyric.styleKey)
+            Plugins.importAll(plugin("_desk_off", src.replace("id: 'd'", "id: 'e'")))
+            assertEquals("", DeskLyric.styleKey)
+            // 卸载
+            DeskLyric.styleKey = "${s.id}:e"
+            Plugins.delete(s.id)
+            assertEquals("", DeskLyric.styleKey)
+        } finally {
+            DeskLyric.styleKey = saved; DeskLyric.save()
+            PluginExtV4.deskSurface = prevSurface
+            Plugins.delete(s.id); Plugins.delete(other.id)
+        }
+    }
+
     @Test fun layoutCtxHidesPlaybackWithoutPlayerRead() = runBlocking {
         TestEnv.init()
         val src = """
@@ -94,6 +139,25 @@ class PluginDeskSurfaceTest {
             assertEquals("从出生那年就飘着", r.getJSONObject("line").getString("text"))
         } finally {
             Plugins.delete(blind.id); Plugins.delete(reader.id)
+        }
+    }
+
+    @Test fun asyncLayoutFallsBackWithAClearMessage() = runBlocking {
+        TestEnv.init()
+        PluginOverlayRuntime.clearAll()
+        val s = Plugins.importAll(plugin("_desk_async", """
+            nk.registerFeature({ overlays: [{ id: 'a', title: 'A', async layout(ctx) { return { type: 'text', text: 'x' }; } }] });
+        """.trimIndent()))
+        try {
+            val spec = PluginExtV4.overlaysOf(s).first()
+            assertTrue(spec.dynamicLayout)
+            PluginOverlayRuntime.session(spec).evaluate("init", PluginOverlayRuntime.Snapshot())
+            assertTrue(PluginOverlayRuntime.session(spec).state.value.fallback, "async 要直接降级，不能悄悄当成空树")
+            val err = assertNotNull(PluginOverlayRuntime.fallbackErrors.value[spec.fullKey])
+            assertTrue("async" in err.message, err.message)
+        } finally {
+            PluginOverlayRuntime.clearAll()
+            Plugins.delete(s.id)
         }
     }
 

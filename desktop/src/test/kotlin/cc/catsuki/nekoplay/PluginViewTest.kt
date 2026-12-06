@@ -107,6 +107,18 @@ class PluginViewTest {
         assertEquals(listOf("#FFFFFF", "#00000080"), PluginView.parseColors("""["#FFFFFF", "bad", "#00000080"]""", 5))
     }
 
+    @Test fun sliderRangeAndStepSnapping() {
+        assertEquals(0f to 10f, PluginView.sliderRange(10f, 0f), "上下限写反时交换")
+        assertEquals(5f to 6f, PluginView.sliderRange(5f, 5f), "相等时上限加 1")
+        assertEquals(0.95f, PluginView.snapStep(0.9634f, 0.8f, 1.2f, 0.05f))
+        assertEquals(1.2f, PluginView.snapStep(1.19f, 0.8f, 1.2f, 0.05f))
+        assertEquals(0.8f, PluginView.snapStep(0.2f, 0.8f, 1.2f, 0.05f), "越界先夹回范围")
+        assertEquals(0.9235f, PluginView.snapStep(0.92347f, 0.8f, 1.2f, 1f), "step 不小于范围时只去尾数")
+        assertEquals(40f, PluginView.snapStep(41.4f, 0f, 100f, 5f))
+        assertTrue(PluginView.sliderWhole(0f, 100f, 5f))
+        assertFalse(PluginView.sliderWhole(0.8f, 1.2f, 1f), "没写 step 的小数范围要显示小数")
+    }
+
     @Test fun settingValuesAreValidatedWithDefaults() = runBlocking {
         TestEnv.init()
         val s = Plugins.importAll("""

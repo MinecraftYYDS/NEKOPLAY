@@ -65,6 +65,7 @@ object PluginPerms {
     fun set(id: String, perm: String, on: Boolean) {
         val g = granted(id) ?: emptySet()
         record(id, if (on) g + perm else g - perm, seen(id) + perm)
+        if (!on && perm == "overlay") PluginExtV4.releaseDeskStyles(id)
     }
 
     /** 安装 / 更新前要用户确认的权限：声明了、中高风险、用户还没看过的 */
