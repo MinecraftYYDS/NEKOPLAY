@@ -216,8 +216,12 @@ import kotlinx.coroutines.launch
     mine.forEach { (k, e) ->
         val spec = specs[k]
         T("${tr("画面已停用")}「${spec?.title ?: k.substringAfter(':')}」：${e.message}", 12, p.bad, lines = 4, modifier = Modifier.padding(top = 10.dp))
-        val hint = if (spec?.surface == "desklyric") tr("桌面歌词已切回经典样式；问题解决后到「设置 → 歌词 → 桌面歌词样式」重新选择")
-            else tr("浮窗暂不显示内容；换歌或修改插件设置时会再试一次")
+        // 没有「读取播放状态」权限的插件不会因换歌重算，提示里不提换歌
+        val hint = when {
+            spec?.surface == "desklyric" -> tr("桌面歌词已切回经典样式；问题解决后到「设置 → 歌词 → 桌面歌词样式」重新选择")
+            inst.allowed("player.read") -> tr("浮窗暂不显示内容；关掉再打开、换歌或修改插件设置时会再试一次")
+            else -> tr("浮窗暂不显示内容；关掉再打开或修改插件设置时会再试一次")
+        }
         T(hint, 11, p.s, lines = 2, modifier = Modifier.padding(top = 4.dp))
     }
 }
