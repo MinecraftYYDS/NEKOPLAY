@@ -170,7 +170,7 @@ class PluginOverlayRuntimeTest {
     @Test fun rapidTriggersDoNotFallback() = runBlocking {
         TestEnv.init()
         PluginOverlayRuntime.clearAll()
-        val s = Plugins.importAll(plugin("_rt_race", "storage, overlay", """
+        val s = Plugins.importAll(plugin("_rt_race", "storage, overlay, player.read", """
             nk.registerFeature({ overlays: [{ id: 'r', surface: 'desklyric', title: 'r',
               layout(ctx) { let x = 0; for (let i = 0; i < 600000; i++) x += i; return { type: 'text', text: ctx.reason + x }; } }] });
         """.trimIndent()))

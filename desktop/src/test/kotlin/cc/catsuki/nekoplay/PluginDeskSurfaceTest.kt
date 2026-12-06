@@ -69,6 +69,34 @@ class PluginDeskSurfaceTest {
         }
     }
 
+    @Test fun layoutCtxHidesPlaybackWithoutPlayerRead() = runBlocking {
+        TestEnv.init()
+        val src = """
+            nk.registerFeature({ overlays: [{ id: 'c', title: 'C', layout(ctx) { return { type: 'text', text: 'x' }; } }] });
+        """.trimIndent()
+        val blind = Plugins.importAll(plugin("_ctx_blind", src))
+        val reader = Plugins.importAll(plugin("_ctx_reader", src).replace("storage, overlay", "storage, overlay, player.read"))
+        try {
+            val snap = PluginOverlayRuntime.Snapshot(
+                playing = true, track = Track("t1", "晴天", "周杰伦", "叶惠美", 260_000L, null),
+                lines = listOf(LyricLine(0L, "故事的小黄花", "tr"), LyricLine(4000L, "从出生那年就飘着", null)), index = 1, posMs = 4500L,
+            )
+            val b = PluginOverlayRuntime.buildCtx(PluginExtV4.overlaysOf(blind).first(), "init", snap)
+            assertTrue(b.isNull("track"))
+            assertTrue(b.isNull("line"))
+            assertEquals(-1, b.getInt("index"))
+            assertEquals(0, b.getInt("total"))
+            assertFalse(b.getBoolean("playing"))
+            assertFalse("晴天" in b.toString(), "没有 player.read 不能拿到歌名")
+            val r = PluginOverlayRuntime.buildCtx(PluginExtV4.overlaysOf(reader).first(), "init", snap)
+            assertEquals("晴天", r.getJSONObject("track").getString("title"))
+            assertEquals(1, r.getInt("index"))
+            assertEquals("从出生那年就飘着", r.getJSONObject("line").getString("text"))
+        } finally {
+            Plugins.delete(blind.id); Plugins.delete(reader.id)
+        }
+    }
+
     @Test fun fallbackErrorOutlivesTheSessionAndClearsOnRecovery() = runBlocking {
         TestEnv.init()
         PluginOverlayRuntime.clearAll()

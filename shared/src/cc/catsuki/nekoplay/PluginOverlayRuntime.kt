@@ -100,7 +100,10 @@ object PluginOverlayRuntime {
     }
 
     /** 按 5.2 规范组装完整 ctx 对象 */
-    fun buildCtx(spec: PluginExtV4.OverlaySpec, reason: String, snap: Snapshot): JSONObject {
+    fun buildCtx(spec: PluginExtV4.OverlaySpec, reason: String, input: Snapshot): JSONObject {
+        // 歌曲、歌词、进度和播放状态要有「读取播放状态」权限才交给脚本，和事件、歌词管道同一规则
+        val snap = if (canReadPlayer(spec.pid)) input
+            else input.copy(track = null, lines = emptyList(), index = -1, posMs = 0L, playing = false)
         val lines = snap.lines
         val idx = if (lines.isEmpty()) -1 else snap.index.coerceIn(-1, lines.lastIndex)
         fun lineObj(i: Int): Any {
@@ -142,6 +145,10 @@ object PluginOverlayRuntime {
             .put("settings", settingsObj)
             .put("fallback", fallbackText)
     }
+
+    /** 这些时机只和播放数据有关：没有「读取播放状态」权限时 ctx 不含这些数据，不重算，也不让插件借此知道时机 */
+    private val PLAYER_REASONS = setOf("line", "track", "play")
+    private fun canReadPlayer(pid: String) = Plugins.get(pid)?.allowed("player.read") == true
 
     /** 获取或创建指定浮窗的运行会话 */
     fun session(spec: PluginExtV4.OverlaySpec): OverlaySession = synchronized(sessions) {
@@ -189,6 +196,7 @@ object PluginOverlayRuntime {
         /** 触发一次非尺寸原因的重算（init / line / track / settings / play / theme） */
         fun trigger(reason: String, snap: Snapshot) {
             if (!spec.dynamicLayout) return
+            if (reason in PLAYER_REASONS && !canReadPlayer(spec.pid)) return
             if (_state.value.fallback) {
                 // 5.2 护栏 2：降级后仅在换歌或改设置时重试一次
                 if (reason != "track" && reason != "settings") return

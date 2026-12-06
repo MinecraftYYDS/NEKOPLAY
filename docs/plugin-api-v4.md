@@ -178,6 +178,8 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 }
 ```
 
+**权限**：`playing`、`track`、`index` / `total`、`line` / `prev` / `next`、`hasTranslation`、`instrumental` 和 `fallback` 里的歌名要有 `player.read`（或 `player.control`）权限才交给脚本，和事件、歌词管道同一规则。没有权限时按「没有在播」填写（`track` 为 `null`，`index` 为 -1，`playing` 为 `false`），`line` / `track` / `play` 时机也不触发重算。节点里的绑定（`{{$track.title}}`、`lyricLine`、`live`、`sweep`）由本体直接绘制，脚本拿不到绘制结果，所以不需要这个权限。
+
 **护栏**（宿主实现，插件不用管）：
 
 1. 调用在后台协程执行，不阻塞界面线程。
