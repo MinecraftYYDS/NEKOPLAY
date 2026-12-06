@@ -32,32 +32,13 @@ object PluginNet {
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     private val noRedirect: OkHttpClient by lazy { SourceApi.http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
-    /** 取 URL 的主机名（去掉协议、账号、端口、IPv6 方括号），解析失败返回空串 */
-    fun hostOf(url: String): String {
-        val rest = url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
-        return if (rest.startsWith("[")) rest.substringAfter('[').substringBefore(']').lowercase() else rest.substringBefore(':').lowercase()
-    }
+    /** 取 URL 的主机名（和 OkHttp 实际连接的一致，见 [NetAddr.host]）；认不出来时按字面粗略截取，只用于显示和请求头匹配 */
+    fun hostOf(url: String): String = NetAddr.host(url) ?: url.substringAfter("://", "").substringBefore('/').substringAfterLast('@').substringBefore(':').lowercase()
     /**
-     * 本机 / 局域网 / 链路本地地址（只看字面：主机名与 IP 字面量）。
+     * 本机 / 局域网 / 链路本地地址（只看字面：主机名与 IP 字面量，各种简写和展开写法都认得）。
      * 说明：不做 DNS 解析，指向内网的公网域名拦不住，这里只防插件直接写内网地址（包括重定向过去的）。
      */
-    fun isPrivateHost(h: String): Boolean {
-        if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan")) return true
-        if (':' in h) {
-            if (h.startsWith("::ffff:")) {
-                val mapped = h.removePrefix("::ffff:")
-                if ('.' in mapped) return isPrivateHost(mapped)
-                val hex = mapped.split(':').map { it.toIntOrNull(16) ?: return true }
-                if (hex.size == 2) return isPrivateHost("${hex[0] shr 8}.${hex[0] and 0xff}.${hex[1] shr 8}.${hex[1] and 0xff}")
-                return true
-            }
-            return h == "::1" || h == "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80")
-        }
-        val p = h.split('.').map { it.toIntOrNull() ?: return false }
-        if (p.size != 4 || p.any { it !in 0..255 }) return false
-        return p[0] == 10 || p[0] == 127 || p[0] == 0 || (p[0] == 169 && p[1] == 254) || (p[0] == 172 && p[1] in 16..31) ||
-            (p[0] == 192 && p[1] == 168) || (p[0] == 100 && p[1] in 64..127)
-    }
+    fun isPrivateHost(h: String): Boolean = NetAddr.isPrivate(h)
     /** 主机所属站点：取注册域名（a.b.example.com → example.com，x.example.co.uk → example.co.uk）；IP 地址原样返回 */
     fun siteOf(host: String): String {
         if (':' in host || host.all { it.isDigit() || it == '.' }) return host
@@ -97,7 +78,7 @@ object PluginNet {
     /** 这个插件能不能访问这个地址；不能就抛出说明原因的错误 */
     fun check(s: JsSource, url: String) {
         if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://", ignoreCase = true)) throw SourceError("插件只能访问 http / https 地址")
-        val h = hostOf(url)
+        val h = NetAddr.host(url) ?: throw SourceError("插件访问的地址主机名无法识别（国际化域名请写成 xn-- 形式）：$url")
         if (isPrivateHost(h)) {
             if (!s.canLan) throw SourceError("插件「${s.name}」没有 lan 权限，已拦截访问本机 / 局域网地址")
         } else {
@@ -121,13 +102,14 @@ object PluginNet {
             method == "POST" || method == "PUT" || method == "PATCH" -> "".toRequestBody((ctype.ifEmpty { "application/x-www-form-urlencoded" }).toMediaType())
             else -> null
         }
+        if (body != null && (method == "GET" || method == "HEAD")) throw SourceError("$method 请求不能带 body / form / json，参数请写在 URL 里")
         val follow = o.optBoolean("redirect", true)
         // timeout：秒，长轮询（微信扫码状态）要等得久一点
         val client = o.optInt("timeout", 0).takeIf { it > 0 }?.let { t -> noRedirect.newBuilder().readTimeout(t.toLong(), java.util.concurrent.TimeUnit.SECONDS).build() } ?: noRedirect
         val firstHost = hostOf(url)
         var hops = 0
         while (true) {
-            val b = Request.Builder().url(url)
+            val b = try { Request.Builder().url(url) } catch (e: IllegalArgumentException) { throw SourceError("插件访问的地址格式不对：${e.message}") }
             val curHost = hostOf(url)
             // 同一站点（同一个注册域名，如 y.qq.com 和 c.y.qq.com）之间保留凭据；换了站点就去掉
             val crossHost = siteOf(curHost) != siteOf(firstHost)
@@ -137,7 +119,7 @@ object PluginNet {
                 if (!(crossHost && (k.equals("Authorization", true) || k.equals("Cookie", true)))) b.header(k, hs.optString(k))
             }
             if (!hasUa) b.header("User-Agent", UA)
-            b.method(method, body)
+            try { b.method(method, body) } catch (e: IllegalArgumentException) { throw SourceError("请求方法 $method 用法不对：${e.message}") }
             val call = client.newCall(b.build())
             // 调用方取消（比如退出登录页）时把连接也断掉，不让长轮询挂着
             val r = try { coroutineScope { val job = async { call.execute() }; try { job.await() } catch (e: kotlinx.coroutines.CancellationException) { call.cancel(); throw e } } }

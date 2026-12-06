@@ -35,8 +35,25 @@ object Hash {
     }
 }
 
-/** 原子写入文本（先写同目录 .tmp 再替换目标，兼容 Desktop / Windows / Android / iOS，避免强杀截断损坏 JSON） */
-fun java.io.File.writeTextAtomic(text: String) {
+/**
+ * 每个文件一把锁和一个「已落盘版本号」。
+ * - 同一文件的原子写入共用「名字.tmp」，多个线程同时写会互相覆盖临时文件写出半截内容，所以在锁里排队
+ * - 后台保存协程被取消时可能已经在写（文件 IO 打断不了），晚到的旧快照会盖掉新快照；
+ *   带版本号写入时，比已落盘版本旧的直接丢弃
+ */
+private class FileSlot { var written = 0L }
+private val fileSlots = HashMap<String, FileSlot>()
+private var writeSeq = 0L
+
+/** 取一个写入版本号：取号顺序就是数据新旧顺序，应在拍下要写的快照的同时取 */
+fun nextWriteVersion(): Long = synchronized(fileSlots) { ++writeSeq }
+
+private inline fun <R> java.io.File.withSlot(block: (FileSlot) -> R): R {
+    val slot = synchronized(fileSlots) { fileSlots.getOrPut(absolutePath) { FileSlot() } }
+    return synchronized(slot) { block(slot) }
+}
+
+private fun java.io.File.writeAtomicLocked(text: String) {
     parentFile?.let { if (!it.exists()) it.mkdirs() }
     val tmp = java.io.File(parentFile, "$name.tmp")
     tmp.writeText(text)
@@ -47,4 +64,21 @@ fun java.io.File.writeTextAtomic(text: String) {
             tmp.delete()
         }
     }
+}
+
+/** 原子写入文本（先写同目录 .tmp 再替换目标，兼容 Desktop / Windows / Android / iOS，避免强杀截断损坏 JSON）；算作最新版本 */
+fun java.io.File.writeTextAtomic(text: String) {
+    val v = nextWriteVersion()
+    withSlot { slot -> writeAtomicLocked(text); slot.written = maxOf(slot.written, v) }
+}
+
+/** 只有 [version] 比这个文件上次落盘的版本新才写；返回是否写了 */
+fun java.io.File.writeTextAtomicIfNewer(version: Long, text: String): Boolean = withSlot { slot ->
+    if (version <= slot.written) false else { writeAtomicLocked(text); slot.written = version; true }
+}
+
+/** 删除文件并记为最新版本：之前排队中的写入不会再把它写回来 */
+fun java.io.File.deleteAsLatest(): Boolean {
+    val v = nextWriteVersion()
+    return withSlot { slot -> slot.written = maxOf(slot.written, v); delete() || !exists() }
 }

@@ -22,6 +22,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import java.net.InetAddress
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -38,7 +39,11 @@ class NetInvariantTest {
     private fun jdkPrivate(a: InetAddress): Boolean {
         val b = a.address
         val cgnat = b.size == 4 && (b[0].toInt() and 0xff) == 100 && (b[1].toInt() and 0xc0) == 64
-        return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || cgnat
+        // JDK 的 isSiteLocalAddress 只认旧的 fec0::/10，IPv6 唯一本地地址 fc00::/7 也是局域网
+        val ula = b.size == 16 && (b[0].toInt() and 0xfe) == 0xfc
+        // 0.0.0.0/8「本网络」：JDK 只认 0.0.0.0，门控整段都拦（0.0.0.0 在 Linux 上会连到本机）
+        val thisNet = b.size == 4 && b[0].toInt() == 0
+        return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || cgnat || ula || thisNet
     }
 
     /** 同一个 IPv4 地址的各种字面写法：点分、a.b.c、a.b、单个十进制整数（JDK 和 glibc 都接受） */
@@ -62,26 +67,32 @@ class NetInvariantTest {
         checkAll(3000, Arb.bind(ipv4Forms, ipv6Forms, Arb.boolean()) { v4, v6, six -> if (six) v6 else v4 }) { lit ->
             val addr = InetAddress.getByName(lit)
             val host = PluginNet.hostOf(if (':' in lit) "http://[$lit]/x" else "http://$lit/x")
-            if (jdkPrivate(addr)) assertTrue(PluginNet.isPrivateHost(host), "$lit 实际连到 ${addr.hostAddress}（内网），门控当成了公网")
+            // 双向都要对：内网放过去是漏洞，公网拦下来是误伤
+            assertEquals(jdkPrivate(addr), PluginNet.isPrivateHost(host), "$lit 实际连到 ${addr.hostAddress}，门控判断反了")
         }
     }
 
     /** 主机前后夹各种分隔符：反斜杠、@、#、?、端口、用户信息 */
     private val trickyUrls = Arb.bind(
-        Arb.element("http", "https", "HTTP"),
+        Arb.element("http://", "https://", "HTTP://", "http:///", "http://\\"),
         Arb.element("", "user@", "u:p@", "a@b@"),
-        Arb.element("127.0.0.1", "api.example.org", "evil.com", "[::1]", "LOCALHOST", "Api.Example.org"),
+        Arb.element(
+            "127.0.0.1", "api.example.org", "evil.com", "[::1]", "LOCALHOST", "Api.Example.org", "%31%32%37.0.0.1", "127.1",
+            "[0:0:0:0:0:0:0:1]", "[::ffff:127.0.0.1]", "[0000::0001]", "localhost.", "api.example.org.", "\uFF11\uFF12\uFF17.0.0.1", "api%2eexample.org",
+        ),
         Arb.element("", "\\", "/", "?", "#", "@", ":8080", "\\@", "%40", ";", "%2f"),
         Arb.element("", "api.example.org", "127.0.0.1", "evil.com"),
         Arb.element("", "/x", "?q=1", "#f", "\\y"),
-    ) { sc, ui, h, sep, h2, tail -> "$sc://$ui$h$sep$h2$tail" }
+    ) { sc, ui, h, sep, h2, tail -> "$sc$ui$h$sep$h2$tail" }
 
     /** 只有 network 权限、只声明 api.example.org 的插件：门控放行的地址，OkHttp 真正连的主机也必须在放行范围里 */
     @Test fun whatTheGateLetsThroughIsWhereOkHttpConnects() = runBlocking<Unit> {
         fun allowed(h: String) = !PluginNet.isPrivateHost(h) && (h == "api.example.org" || h.endsWith(".api.example.org"))
         checkAll(5000, trickyUrls) { url ->
             val real = url.toHttpUrlOrNull()?.host ?: return@checkAll
-            val gate = PluginNet.hostOf(url)
+            // 门控认不出来的主机直接拒绝，算安全
+            val gate = cc.catsuki.nekoplay.NetAddr.host(url) ?: return@checkAll
+            assertTrue(gate == real, "门控看的是 $gate，OkHttp 连的是 $real：$url")
             if (allowed(gate)) assertTrue(allowed(real), "门控看的是 $gate（放行），OkHttp 实际连 $real：$url")
         }
     }

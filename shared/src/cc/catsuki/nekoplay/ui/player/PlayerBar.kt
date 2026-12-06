@@ -157,8 +157,9 @@ import kotlinx.coroutines.flow.map
 /** 全局音量（音量条和快捷键共用） */
 object Vol {
     var v by mutableFloatStateOf(1f)
-    fun load() { v = Plat.prefs("ui").getFloat("vol", 1f); runCatching { Plat.impl.audio.volume = v } }
-    fun set(x: Float, save: Boolean = true) { v = x.coerceIn(0f, 1f); Plat.impl.audio.volume = v; if (save) Plat.prefs("ui").edit().putFloat("vol", v).apply() }
+    fun load() { v = Plat.prefs("ui").getFloat("vol", 1f).takeUnless { it.isNaN() }?.coerceIn(0f, 1f) ?: 1f; runCatching { Plat.impl.audio.volume = v } }
+    /** NaN（比如拖动时宽度还是 0）不改音量，也不存进配置 */
+    fun set(x: Float, save: Boolean = true) { if (x.isNaN()) return; v = x.coerceIn(0f, 1f); Plat.impl.audio.volume = v; if (save) Plat.prefs("ui").edit().putFloat("vol", v).apply() }
 }
 
 /** 音量：点或拖动设置（存起来，下次打开沿用） */

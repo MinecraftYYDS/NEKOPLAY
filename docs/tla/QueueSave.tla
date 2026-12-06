@@ -7,10 +7,10 @@
    - 协程在开始执行前被取消，就不执行函数体
    - Mutex.lock 在锁空闲时走 tryLock 快速路径，不检查取消；只有排队等锁时取消才会生效
    - 进了锁以后的文件写入是阻塞 IO，取消打断不了
-   CheckInLock = TRUE 时模拟修正版：拿到锁后先 ensureActive() 再写。 *)
+   Versioned = TRUE 时模拟修正版：保存时取版本号，写入在文件锁里比较，只写比已落盘版本新的快照。 *)
 EXTENDS Naturals
 
-CONSTANTS MaxSaves, CheckInLock
+CONSTANTS MaxSaves, Versioned
 
 VARIABLES file, lock, st, cancelled, cur, n
 
@@ -44,7 +44,7 @@ DropWaiting(j) == /\ st[j] = "started" /\ lock # 0 /\ cancelled[j]
                   /\ UNCHANGED <<file, lock, cancelled, cur, n>>
 
 Write(j) == /\ st[j] = "inlock"
-            /\ file' = IF CheckInLock /\ cancelled[j] THEN file ELSE j
+            /\ file' = IF Versioned /\ j < file THEN file ELSE j
             /\ lock' = 0 /\ st' = [st EXCEPT ![j] = "done"]
             /\ UNCHANGED <<cancelled, cur, n>>
 

@@ -241,12 +241,15 @@ object PluginExtV4 {
 
     fun readStoreBool(pid: String, key: String, default: Boolean = false): Boolean {
         storeRev
-        return when (Plugins.get(pid)?.storeRaw(key)?.trim()?.lowercase()) { "true", "1" -> true; "false", "0" -> false; else -> default }
+        return when (Plugins.get(pid)?.storeRaw(key)?.let(::unquote)?.lowercase()) { "true", "1" -> true; "false", "0" -> false; else -> default }
     }
 
     fun readStoreFloat(pid: String, key: String, default: Float = 0f): Float {
-        storeRev; return Plugins.get(pid)?.storeRaw(key)?.trim()?.toFloatOrNull() ?: default
+        storeRev; return Plugins.get(pid)?.storeRaw(key)?.let(::unquote)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: default
     }
+
+    /** 插件用 nk.storage 写进去的值按 JSON 存：字符串 "0.5" 存成带引号的文本，读数字 / 开关时去掉引号再解析 */
+    private fun unquote(raw: String): String = raw.trim().let { if (it.length >= 2 && it.startsWith("\"") && it.endsWith("\"")) it.substring(1, it.length - 1).trim() else it }
 
     fun readStoreString(pid: String, key: String, default: String = ""): String {
         storeRev

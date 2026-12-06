@@ -182,7 +182,11 @@ class PluginOverlayRuntimeTest {
         TestEnv.init()
         PluginOverlayRuntime.clearAll()
         val s = Plugins.importAll(plugin("_rt_init", "storage, overlay, player.read", """
-            nk.registerFeature({ overlays: [{ id: 'i', title: 'i', layout(ctx) { return { type: 'text', text: ctx.reason }; } }] });
+            nk.registerFeature({ overlays: [{ id: 'i', title: 'i', layout(ctx) {
+              // 记下脚本第一次收到的原因：测试读到的是最新结果，后面的求值可能已经跑完
+              if (!globalThis.firstReason) globalThis.firstReason = ctx.reason;
+              return { type: 'text', text: globalThis.firstReason + '|' + ctx.reason };
+            } }] });
         """.trimIndent()))
         try {
             val session = PluginOverlayRuntime.session(PluginExtV4.overlaysOf(s).first())
@@ -193,10 +197,14 @@ class PluginOverlayRuntimeTest {
             }
             // 宿主首次组合时这几个时机同一帧一起触发
             for (r in listOf("init", "track", "line", "settings", "play", "theme")) session.trigger(r, snap)
-            assertEquals("init", next(0))
-            val rev = session.state.value.rev
+            assertEquals("init", next(0).substringBefore('|'), "脚本第一次收到的不是 init")
+            // 等前面这一批都算完，再单独触发一次
+            var last = -1L
+            while (session.state.value.rev != last) { last = session.state.value.rev; delay(150) }
             session.trigger("theme", snap)
-            assertEquals("theme", next(rev))
+            val t = next(last)
+            assertEquals("theme", t.substringAfter('|'))
+            assertEquals("init", t.substringBefore('|'), "脚本里记的第一次原因没保留下来")
         } finally {
             PluginOverlayRuntime.clearAll()
             Plugins.delete(s.id)

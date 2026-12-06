@@ -41,11 +41,13 @@ object Lrc {
         val trList = tr?.let { parseRaw(it).filter { p -> p.second.isNotEmpty() } } ?: emptyList()
         val out = ArrayList<LyricLine>()
         var lastEnd = 0L
-        for (raw in yrc.lines()) {
+        // 源文件里的行可能乱序：先按开始时间排好（歌词定位用二分查找，间奏点也要按时间插）
+        val rows = yrc.lines().mapNotNull { raw ->
             val line = raw.trim()
-            val m = yLine.find(line) ?: continue
-            val t = m.groupValues[1].toLong(); val d = m.groupValues[2].toLong()
-            val body = line.substring(m.range.last + 1)
+            val m = yLine.find(line) ?: return@mapNotNull null
+            Triple(m.groupValues[1].toLongOrNull() ?: return@mapNotNull null, m.groupValues[2].toLongOrNull() ?: 0L, line.substring(m.range.last + 1))
+        }.sortedBy { it.first }
+        for ((t, d, body) in rows) {
             val ms = yWord.findAll(body).toList()
             val words = ms.mapIndexed { i, w ->
                 val end = if (i + 1 < ms.size) ms[i + 1].range.first else body.length

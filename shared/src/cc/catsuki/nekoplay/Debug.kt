@@ -17,8 +17,13 @@ object Debug {
         reqs.value = (listOf(Req(System.currentTimeMillis(), path, code, ms, type, redact(body.take(4000)).take(2000))) + reqs.value).take(80)
     }
     /** 凭据字段打码：JSON 里的 "token": "…"、Cookie / Authorization 头、URL 参数里的 token=… 只留前 4 位 */
-    private val SECRET_KEYS = "(?:[a-z_]*token|cookie|set-cookie|authorization|password|passwd|secret|session(?:id)?|sid|csrf|ticket|music_u|musicu|uin)"
+    private val SECRET_KEYS = "(?:[a-z_-]*token|cookie|set-cookie|authorization|password|passwd|secret|session(?:id)?|sid|csrf|ticket|music_u|musicu|uin)"
     private val jsonSecret = Regex("(\"$SECRET_KEYS\"\\s*:\\s*)(\"[^\"]*\"|\\[[^\\]]*\\])", RegexOption.IGNORE_CASE)
+    /** Authorization 头：认证方式（Basic / Bearer…）后面整段都是凭据 */
+    private val authHeader = Regex("((?<![a-z0-9-])(?:proxy-)?authorization\\s*[:=]\\s*)(?:([a-z]+)\\s+)?([^\\s\",;&]+)", RegexOption.IGNORE_CASE)
+    /** Cookie / Set-Cookie 头：每一项的值都打码，不管 Cookie 叫什么名字 */
+    private val cookieHeader = Regex("((?<![a-z0-9-])(?:set-)?cookie\\s*:\\s*)([^\\r\\n\"]*)", RegexOption.IGNORE_CASE)
+    private val cookiePair = Regex("([^=;\\s]+=)([^;]*)")
     private val kvSecret = Regex("((?<![a-z0-9])$SECRET_KEYS\\s*[=:]\\s*)([^&;,\\s\"]+)", RegexOption.IGNORE_CASE)
     private fun mask(v: String): String {
         val quoted = v.length > 1 && v.startsWith("\"") && v.endsWith("\"")
@@ -29,7 +34,10 @@ object Debug {
     fun redact(s: String): String {
         if (s.isEmpty()) return s
         val j = jsonSecret.replace(s) { val v = it.groupValues[2]; it.groupValues[1] + if (v.startsWith("[")) "[***]" else mask(v) }
-        return kvSecret.replace(j) { it.groupValues[1] + mask(it.groupValues[2]) }
+        val a = authHeader.replace(j) { m -> m.groupValues[1] + m.groupValues[2].let { if (it.isEmpty()) "" else "$it " } + "***" }
+        val c = cookieHeader.replace(a) { m -> m.groupValues[1] + cookiePair.replace(m.groupValues[2]) { p -> p.groupValues[1] + "***" } }
+        // 上面两步已经打过码的值不再重复处理
+        return kvSecret.replace(c) { if ("***" in it.groupValues[2]) it.value else it.groupValues[1] + mask(it.groupValues[2]) }
     }
     /** 拼到错误信息后面的真实数据（调试模式才有） */
     fun detail(path: String, code: Int, type: String, body: String): String =

@@ -34,7 +34,9 @@ object LocalLib {
     private fun save() {
         val o = JSONObject().put("liked", JSONArray(liked.value.map { it.toJson() }))
             .put("lists", JSONArray(lists.value.map { JSONObject().put("id", it.id).put("name", it.name).put("at", it.created).put("tracks", JSONArray(it.tracks.map { t -> t.toJson() })) }))
-        io.launch { runCatching { file.writeTextAtomic(o.toString()) } }
+        // 每次保存不取消上一次，几个协程的完成顺序不定：按版本号只落盘最新的那份
+        val v = nextWriteVersion()
+        io.launch { runCatching { file.writeTextAtomicIfNewer(v, o.toString()) } }
     }
     /** 备份 / 恢复用 */
     fun dump(): String = if (file.exists()) file.readText() else "{}"

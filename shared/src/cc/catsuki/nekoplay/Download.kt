@@ -33,11 +33,21 @@ object Downloads {
     val jobs = MutableStateFlow<List<Pair<Track, Int>>>(emptyList())
     /** 下载失败的：id → (歌, 音质, 原因) */
     val failed = MutableStateFlow<Map<String, Triple<Track, Int, String>>>(emptyMap())
-    private val queue = Channel<Pair<Track, Int>>(Channel.UNLIMITED)
+    /** 排队的一次下载请求；seq 区分同一首歌先后几次下载 / 取消 */
+    private class Req(val t: Track, val q: Int, val seq: Long)
+    private val queue = Channel<Req>(Channel.UNLIMITED)
+    /**
+     * 每首歌当前有效的那次请求。取消就删掉，重新下载换新号：
+     * 旧任务结束时只清理自己那次请求，不会把重新加进来的那次也清掉；下载线程取到过期请求直接跳过。
+     * reqs、running、runningSeq 都在 lock 里读写，避免「刚取出还没启动」时取消落空。
+     */
+    private val lock = Any()
+    private val reqs = HashMap<String, Long>()
+    private var reqSeq = 0L
+    private var runningSeq = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val kv by lazy { Plat.prefs("downloads") }
     private var running: Job? = null
-    private var runningId: String? = null
     var onMessage: (String) -> Unit = {}
     /** 上次选的下载音质（-1 = 跟播放音质） */
     var lastQuality: Int
@@ -58,11 +68,14 @@ object Downloads {
             }.filter { File(it.path).exists() } // 被删掉的文件不再显示
         }.getOrDefault(emptyList()))
         scope.launch {
-            for ((t, q) in queue) {
-                if (t.id !in active.value) continue          // 排队时被取消了
-                runningId = t.id
-                running = launch { runOne(t, q) }
-                running?.join(); running = null; runningId = null
+            for (r in queue) {
+                // 排队时被取消或被新一次下载取代了：跳过。先建好不启动的任务再放开锁，这之后的取消一定能取消到它
+                val job = synchronized(lock) {
+                    if (reqs[r.t.id] != r.seq) null
+                    else launch(start = CoroutineStart.LAZY) { runOne(r.t, r.q, r.seq) }.also { running = it; runningSeq = r.seq }
+                } ?: continue
+                job.start(); job.join()
+                synchronized(lock) { running = null; runningSeq = 0L }
                 if (active.value.isEmpty()) withContext(Dispatchers.Main) { onMessage(if (failed.value.isEmpty()) "下载完成" else "下载结束，${failed.value.size} 首失败") }
             }
         }
@@ -81,12 +94,15 @@ object Downloads {
     }.distinctUntilChanged()
 
     fun download(t: Track, quality: Int = lastQuality.takeIf { it >= 0 } ?: Engine.quality) {
-        if (has(t.id) || t.id in active.value) return
+        val seq = synchronized(lock) {
+            if (has(t.id) || t.id in reqs) return
+            (++reqSeq).also { reqs[t.id] = it }
+        }
         failed.update { it - t.id }
         active.update { it + (t.id to -1f) }
         hasAny = true
         jobs.update { it + (t to quality) }
-        queue.trySend(t to quality)
+        queue.trySend(Req(t, quality, seq))
     }
 
     /** 整个列表加进下载队列，返回实际新加的首数 */
@@ -95,10 +111,13 @@ object Downloads {
 
     /** 取消一首（排队中的直接移掉，正在下的中断并删掉半成品） */
     fun cancel(id: String) {
-        active.update { it - id }
-        jobs.update { l -> l.filter { it.first.id != id } }
+        synchronized(lock) {
+            val seq = reqs.remove(id)
+            active.update { it - id }
+            jobs.update { l -> l.filter { it.first.id != id } }
+            if (seq != null && seq == runningSeq) running?.cancel()
+        }
         hasAny = items.value.isNotEmpty() || active.value.isNotEmpty()
-        if (runningId == id) running?.cancel()
     }
     fun cancelAll() { jobs.value.map { it.first.id }.forEach { cancel(it) } }
     fun retry(id: String) { failed.value[id]?.let { (t, q, _) -> download(t, q) } }
@@ -116,19 +135,29 @@ object Downloads {
      * 下载线程刷新进度、主线程加入 / 取消下载会同时改 active 和 jobs：一律用 update 原子地读改写，
      * 不然新加的任务会被进度刷新覆盖掉、永远不开始下载（0.7.0「下载任务丢失」）
      */
+    /** 测试用：这首当前有效的请求序号 */
+    internal fun requestOf(id: String): Long? = synchronized(lock) { reqs[id] }
     internal fun reportProgress(id: String, frac: Float) = active.update { if (id in it) it + (id to frac) else it }
 
-    /** 一首结束（成功、失败或取消）：从进行中和任务列表移掉 */
-    internal fun finished(id: String) {
-        active.update { it - id }
-        jobs.update { l -> l.filter { it.first.id != id } }
+    /**
+     * 一首结束（成功、失败或取消）：从进行中和任务列表移掉。
+     * 带 seq 时只清理这一次请求：这首已经被取消后又重新加进来时，新请求的状态留着
+     */
+    internal fun finished(id: String, seq: Long? = null) {
+        synchronized(lock) {
+            val cur = reqs[id]
+            if (seq != null && cur != null && cur != seq) return
+            reqs.remove(id)
+            active.update { it - id }
+            jobs.update { l -> l.filter { it.first.id != id } }
+        }
         hasAny = items.value.isNotEmpty() || active.value.isNotEmpty()
     }
 
     internal fun isHlsUrl(url: String): Boolean =
         url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) || ".m3u8" in url.lowercase()
 
-    private suspend fun runOne(t: Track, quality: Int) {
+    private suspend fun runOne(t: Track, quality: Int, seq: Long) {
         val safeId = safe(t.id)
         val tmp = File(dir, ".$safeId.part")
         try {
@@ -168,8 +197,14 @@ object Downloads {
                 val d = SourceApi.lyricFull(t.id)
                 if (d.lrc.isNotBlank()) File(dir, f.nameWithoutExtension + ".lrc").writeText(if (d.tr.isNullOrBlank()) d.lrc else d.lrc + "\n" + d.tr)
             }
+            // 歌词请求包在 runCatching 里会吞掉取消；落账前再确认这次请求还有效，取消了就把文件删掉
+            val lrc = File(dir, f.nameWithoutExtension + ".lrc")
+            val item = DlItem(t, f.absolutePath, ext.uppercase(), f.length(), System.currentTimeMillis())
+            val keep = synchronized(lock) {
+                (reqs[t.id] == seq).also { ok -> if (ok) setItems(listOf(item) + items.value.filter { it.track.id != t.id }) }
+            }
+            if (!keep) { f.delete(); lrc.delete(); return }
             Plat.impl.mediaScan(f)
-            setItems(listOf(DlItem(t, f.absolutePath, ext.uppercase(), f.length(), System.currentTimeMillis())) + items.value.filter { it.track.id != t.id })
             save()
         } catch (e: CancellationException) {
             tmp.delete()
@@ -177,7 +212,7 @@ object Downloads {
             tmp.delete()
             failed.update { it + (t.id to Triple(t, quality, e.message ?: "未知错误")) }
         } finally {
-            finished(t.id)
+            finished(t.id, seq)
         }
     }
 

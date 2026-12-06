@@ -7,7 +7,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -134,15 +133,17 @@ object Store {
 
     private fun scheduleSaveRecents(snapshot: List<RecentEntry>) {
         saveRecentsJob?.cancel()
+        val v = nextWriteVersion()
         saveRecentsJob = io.launch {
             delay(200L)
-            runCatching { File(dir, "recents.json").writeTextAtomic(JSONArray(snapshot.map { it.toJson() }).toString()) }
+            runCatching { File(dir, "recents.json").writeTextAtomicIfNewer(v, JSONArray(snapshot.map { it.toJson() }).toString()) }
         }
     }
 
     internal fun flushRecentsSync() {
         saveRecentsJob?.cancel()
-        runCatching { File(dir, "recents.json").writeTextAtomic(JSONArray(recentEntries.value.map { it.toJson() }).toString()) }
+        val v = nextWriteVersion()
+        runCatching { File(dir, "recents.json").writeTextAtomicIfNewer(v, JSONArray(recentEntries.value.map { it.toJson() }).toString()) }
     }
 
     fun reloadLiked() { likedIds.value = prefs.getStringSet("liked", emptySet())!! + LocalLib.liked.value.map { it.id } }
@@ -151,16 +152,19 @@ object Store {
     fun restoreRecentEntries(l: List<RecentEntry>) = setRecentEntries(l, save = true)
     fun clearRecents() = setRecentEntries(emptyList(), save = true)
     fun clearRecentDay(day: String) = setRecentEntries(recentEntries.value.filter { it.day != day }, save = true)
-    /** 同一个文件的写入排队执行：共用「名字.tmp」临时文件，并发写会互相覆盖出半截 JSON；排队中的旧快照直接作废 */
-    private val writeLock = kotlinx.coroutines.sync.Mutex()
+    /**
+     * 列表文件保存：排队中的旧快照直接取消；已经在写的取消不了，靠版本号保证晚到的旧快照不会盖掉新的
+     * （同一文件的写入在 writeTextAtomicIfNewer 里排队，不会并发写同一个临时文件）
+     */
     private val writeJobs = HashMap<String, Job>()
     /** 测试用：等排队中的列表文件写完 */
     internal suspend fun awaitWrites() = synchronized(writeJobs) { writeJobs.values.toList() }.forEach { it.join() }
     internal fun tracksFile(name: String) = File(dir, "$name.json")
     private fun writeTracks(name: String, l: List<Track>) = synchronized(writeJobs) {
         writeJobs[name]?.cancel()
+        val v = nextWriteVersion()
         io.launch {
-            writeLock.withLock { runCatching { File(dir, "$name.json").writeTextAtomic(JSONArray(l.map { it.toJson() }).toString()) } }
+            runCatching { File(dir, "$name.json").writeTextAtomicIfNewer(v, JSONArray(l.map { it.toJson() }).toString()) }
         }.also { writeJobs[name] = it }
     }
 

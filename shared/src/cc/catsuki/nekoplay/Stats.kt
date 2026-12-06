@@ -51,15 +51,21 @@ object Stats {
         saveJob?.cancel()
         saveJob = io.launch {
             delay(250L)
-            runCatching { file.writeTextAtomic(serialize()) }
+            runCatching { writeLatest() }
         }
     }
 
-    fun flushSync() = runCatching { saveJob?.cancel(); file.writeTextAtomic(serialize()) }
+    /** 取版本号和拍快照放在同一把锁里：版本号新的快照一定不比版本号旧的旧 */
+    private fun writeLatest() {
+        val (v, text) = synchronized(this) { nextWriteVersion() to serialize() }
+        file.writeTextAtomicIfNewer(v, text)
+    }
+
+    fun flushSync() = runCatching { saveJob?.cancel(); writeLatest() }
     fun dump(): String = serialize()
     fun restore(text: String) { runCatching { JSONObject(text); file.writeTextAtomic(text); load() } }
 
-    fun clear() { saveJob?.cancel(); songs.value = emptyMap(); days.value = emptyMap(); file.delete() }
+    fun clear() { saveJob?.cancel(); songs.value = emptyMap(); days.value = emptyMap(); file.deleteAsLatest() }
 
     /** 最近 n 天（含今天）每天的秒数，从早到晚 */
     fun lastDays(n: Int): List<Pair<String, Long>> {

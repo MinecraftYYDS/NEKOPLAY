@@ -1,5 +1,6 @@
 package cc.catsuki.nekoplay.props
 
+import cc.catsuki.nekoplay.Downloads
 import cc.catsuki.nekoplay.Lrc
 import cc.catsuki.nekoplay.PluginExtV4
 import cc.catsuki.nekoplay.Plugins
@@ -7,9 +8,14 @@ import cc.catsuki.nekoplay.TestEnv
 import cc.catsuki.nekoplay.importAll
 import cc.catsuki.nekoplay.spectroSlices
 import cc.catsuki.nekoplay.Vol
+import cc.catsuki.nekoplay.deleteAsLatest
+import cc.catsuki.nekoplay.nextWriteVersion
 import cc.catsuki.nekoplay.writeTextAtomic
+import cc.catsuki.nekoplay.writeTextAtomicIfNewer
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.bind
+import io.kotest.property.arbitrary.choice
+import io.kotest.property.arbitrary.map
 import io.kotest.property.arbitrary.element
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.list
@@ -50,6 +56,54 @@ class DataInvariantTest {
                 assertTrue(f.readText() in versions, "$writers 个线程同时写，最后的文件不是任何一个完整版本（${f.length()} 字节）")
             }
         } finally { dir.deleteRecursively() }
+    }
+
+    /** 带版本号的写入：不管各线程以什么顺序落盘，最后留下的都是版本号最大的那份 */
+    @Test fun versionedWritesAlwaysEndOnTheNewestVersion() = runBlocking<Unit> {
+        val dir = File(System.getProperty("java.io.tmpdir"), "inv-versioned-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            checkAll(80, Arb.int(2..8)) { writers ->
+                val f = File(dir, "q.json"); f.deleteAsLatest()
+                val versions = List(writers) { nextWriteVersion() }.shuffled()
+                val gate = CyclicBarrier(writers)
+                versions.map { v -> thread { gate.await(); f.writeTextAtomicIfNewer(v, "v$v") } }.forEach { it.join() }
+                assertEquals("v${versions.max()}", f.readText(), "写入顺序 $versions")
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    private sealed class DlOp {
+        data object Add : DlOp()
+        data object Cancel : DlOp()
+        /** 某一次旧请求的任务现在才结束 */
+        data class FinishOld(val nth: Int) : DlOp()
+        data object FinishCurrent : DlOp()
+    }
+
+    /** 下载：旧任务晚结束时只清理自己那次请求，取消后马上重下的那次不会被清掉（TLA+ 模型 Downloads 的反例 8） */
+    @Test fun aStaleFinishNeverDropsANewerDownloadRequest() = runBlocking<Unit> {
+        TestEnv.init()
+        val t = cc.catsuki.nekoplay.Track("inv-dl-1", "歌", "人", "专辑", 1000L, null)
+        val ops = Arb.choice(
+            Arb.element(listOf<DlOp>(DlOp.Add)), Arb.element(listOf<DlOp>(DlOp.Cancel)),
+            Arb.int(0..5).map { DlOp.FinishOld(it) }, Arb.element(listOf<DlOp>(DlOp.FinishCurrent)),
+        )
+        checkAll(1000, Arb.list(ops, 1..25)) { script ->
+            Downloads.cancelAll(); Downloads.cancel(t.id)
+            val issued = mutableListOf<Long>()
+            var current: Long? = null
+            for (op in script) {
+                when (op) {
+                    DlOp.Add -> { Downloads.download(t, 1); if (current == null) { current = Downloads.requestOf(t.id); issued += current!! } }
+                    DlOp.Cancel -> { Downloads.cancel(t.id); current = null }
+                    is DlOp.FinishOld -> issued.filter { it != current }.getOrNull(op.nth)?.let { Downloads.finished(t.id, it) }
+                    DlOp.FinishCurrent -> current?.let { Downloads.finished(t.id, it); current = null }
+                }
+                assertEquals(current != null, t.id in Downloads.active.value, "执行到 $op 时状态不对\nscript=$script")
+                assertEquals(current, Downloads.requestOf(t.id), "有效请求不对\nscript=$script")
+            }
+        }
+        Downloads.cancel(t.id)
     }
 
     /** 音量：任何输入（含 NaN）都落在 0..1，不会把 NaN 存进配置 */
