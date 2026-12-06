@@ -86,8 +86,40 @@ object PluginExtV4 {
         bumpOverlay()
     }
 
+    /**
+     * surface: 'desklyric' 的浮窗没有自己的窗口（5.1）：开关、锁定、回正、查询都落到共用的桌面歌词窗口。
+     * 桌面端启动时由 DeskLyric 登记；没有桌面歌词的平台不登记，按普通浮窗记状态。
+     */
+    interface DeskSurface {
+        /** 这个样式是否就是当前选中的桌面歌词样式 */
+        fun selected(fullKey: String): Boolean
+        /** visible = true：选中这个样式并打开桌面歌词；false：这个样式正显示时关掉桌面歌词 */
+        fun show(fullKey: String, visible: Boolean)
+        fun setLocked(locked: Boolean?)
+        fun reset()
+        fun state(fullKey: String): JSONObject
+    }
+    @Volatile var deskSurface: DeskSurface? = null
+
+    private fun isDeskSurface(pid: String, id: String): Boolean =
+        Plugins.get(pid)?.let { s -> overlaysOf(s).any { it.id == id && it.surface == "desklyric" } } == true
+
+    /** 锁定和回正只在这个样式正被选中时生效，插件不能动别的样式的窗口 */
+    private fun deskOp(desk: DeskSurface, key: String, op: String, arg: Any?): String? {
+        when (op) {
+            "show" -> desk.show(key, true)
+            "hide" -> desk.show(key, false)
+            "toggle" -> desk.show(key, !desk.state(key).optBoolean("visible"))
+            "lock" -> if (desk.selected(key)) desk.setLocked(arg as? Boolean)
+            "reset" -> if (desk.selected(key)) desk.reset()
+            "state" -> return desk.state(key).toString()
+        }
+        return null
+    }
+
     internal fun handleOverlayOp(pid: String, op: String, id: String, arg: Any?): String? {
         if (id.isEmpty()) return null
+        deskSurface?.takeIf { isDeskSurface(pid, id) }?.let { return deskOp(it, "$pid:$id", op, arg) }
         val k = "${pid}:$id"
         return when (op) {
             "show" -> { setOverlayVisible(pid, id, true); null }
@@ -231,13 +263,13 @@ object PluginExtV4 {
             "player.pause" -> { mainScope.launch { runCatching { if (Engine.state.value.playing) Engine.pause() } }; true }
             "player.next" -> { mainScope.launch { runCatching { Engine.next() } }; true }
             "player.prev" -> { mainScope.launch { runCatching { Engine.prev() } }; true }
-            "overlay.show" -> { if (oid.isNotEmpty()) setOverlayVisible(pid, oid, true); true }
-            "overlay.hide" -> { if (oid.isNotEmpty()) setOverlayVisible(pid, oid, false); true }
+            "overlay.show" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "show", oid, null); true }
+            "overlay.hide" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "hide", oid, null); true }
             "overlay.toggle" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "toggle", oid, null); true }
             "overlay.lock" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "lock", oid, true); true }
             "overlay.unlock" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "lock", oid, false); true }
             "overlay.toggleLock" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "lock", oid, null); true }
-            "overlay.reset" -> { if (oid.isNotEmpty()) resetOverlay(pid, oid); true }
+            "overlay.reset" -> { if (oid.isNotEmpty()) handleOverlayOp(pid, "reset", oid, null); true }
             "lyric.offset" -> {
                 val delta = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
                 val tid = Engine.state.value.current?.id

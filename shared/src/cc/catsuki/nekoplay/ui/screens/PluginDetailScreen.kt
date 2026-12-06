@@ -93,6 +93,7 @@ import kotlinx.coroutines.launch
                     }
                 }
                 inst?.error?.let { T("${tr("出错")}：$it", 12, p.bad, lines = 4, modifier = Modifier.padding(top = 10.dp)) }
+                if (inst != null) OverlayFallbackNotes(inst, p)
             }
         }
         if (shots.isNotEmpty()) item {
@@ -203,5 +204,20 @@ import kotlinx.coroutines.launch
                 }
             }
         }
+    }
+}
+
+/** 画面插件的 layout(ctx) 进入降级时的错误（插件接口 v4 5.2）；插件更新后旧错误不再显示 */
+@Composable private fun OverlayFallbackNotes(inst: JsSource, p: Pal) {
+    val errs by PluginOverlayRuntime.fallbackErrors.collectAsState()
+    val mine = errs.filter { (k, e) -> k.startsWith("${inst.id}:") && e.version == inst.version }
+    if (mine.isEmpty()) return
+    val specs = PluginExtV4.overlaysOf(inst).associateBy { it.fullKey }
+    mine.forEach { (k, e) ->
+        val spec = specs[k]
+        T("${tr("画面已停用")}「${spec?.title ?: k.substringAfter(':')}」：${e.message}", 12, p.bad, lines = 4, modifier = Modifier.padding(top = 10.dp))
+        val hint = if (spec?.surface == "desklyric") tr("桌面歌词已切回经典样式；问题解决后到「设置 → 歌词 → 桌面歌词样式」重新选择")
+            else tr("浮窗暂不显示内容；换歌或修改插件设置时会再试一次")
+        T(hint, 11, p.s, lines = 2, modifier = Modifier.padding(top = 4.dp))
     }
 }

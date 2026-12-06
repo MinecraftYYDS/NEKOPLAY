@@ -59,6 +59,20 @@ object PluginOverlayRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val sessions = HashMap<String, OverlaySession>()
 
+    /** 进入降级时的错误（5.2）：会话释放后仍保留，插件详情页按「插件版本一致」显示；同一浮窗再次算出合法节点树时清掉 */
+    data class FallbackError(val version: String, val message: String)
+    private val _fallbackErrors = MutableStateFlow<Map<String, FallbackError>>(emptyMap())
+    val fallbackErrors: StateFlow<Map<String, FallbackError>> = _fallbackErrors.asStateFlow()
+
+    private fun recordFallback(spec: PluginExtV4.OverlaySpec, msg: String) {
+        val v = Plugins.get(spec.pid)?.version.orEmpty()
+        _fallbackErrors.value = _fallbackErrors.value + (spec.fullKey to FallbackError(v, msg))
+    }
+
+    private fun clearFallback(key: String) {
+        if (key in _fallbackErrors.value) _fallbackErrors.value = _fallbackErrors.value - key
+    }
+
     /** 校验节点树是否满足 5.2 护栏 3：节点数 <= 200、嵌套深度 <= 8、单 text <= 500 字；合法返回 null */
     fun validateTree(root: JSONObject?): String? {
         if (root == null) return "节点树为空"
@@ -141,6 +155,7 @@ object PluginOverlayRuntime {
     internal fun clearAll() = synchronized(sessions) {
         sessions.values.forEach { it.close() }
         sessions.clear()
+        _fallbackErrors.value = emptyMap()
     }
 
     /** 单个浮窗的动态布局调度器与护栏状态机 */
@@ -239,6 +254,7 @@ object PluginOverlayRuntime {
             }
             failures = 0
             lastError = null
+            clearFallback(curSpec.fullKey)
             _state.value = OverlayTreeState(tree = tree, fallback = false, rev = ++revSeq)
         }
 
@@ -254,6 +270,7 @@ object PluginOverlayRuntime {
         private fun markFallback(msg: String) {
             failures = MAX_CONSECUTIVE_FAILURES
             lastError = msg
+            recordFallback(spec, msg)
             _state.value = OverlayTreeState(tree = null, fallback = true, rev = ++revSeq)
         }
 

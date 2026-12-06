@@ -219,13 +219,9 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
                         }
                         when {
                             treeState.fallback -> DeskLyricView(hover, unlockReady, unlockProgress) { DeskLyric.on = false; DeskLyric.save() }
+                            // overlay.lock / hide / reset 经 PluginExtV4.deskSurface 落到这个共用窗口
                             treeState.tree != null -> PluginOverlayTreeContent(pluginSpec, treeState.tree, hover, DeskLyric.locked) { act ->
-                                when {
-                                    act == "overlay.lock:${pluginSpec.id}" || act == "overlay.lock" -> { DeskLyric.locked = true; DeskLyric.save() }
-                                    act == "overlay.hide:${pluginSpec.id}" || act == "overlay.hide" -> { DeskLyric.on = false; DeskLyric.save() }
-                                    act == "overlay.reset:${pluginSpec.id}" || act == "overlay.reset" -> DeskLyric.resetPos()
-                                    else -> dispatchPluginExtAction(pluginSpec.pid, act, Keys.nav, pluginSpec.id)
-                                }
+                                dispatchPluginExtAction(pluginSpec.pid, act, Keys.nav, pluginSpec.id)
                             }
                         }
                     }

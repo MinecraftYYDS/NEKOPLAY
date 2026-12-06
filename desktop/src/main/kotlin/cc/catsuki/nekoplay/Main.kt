@@ -31,6 +31,7 @@ fun main() {
     Perf.markLaunch()
     FreezeWatch.start()
     Plat.impl = DesktopPlat()
+    PluginExtV4.deskSurface = DeskLyric.pluginSurface
     if (Plat.prefs("ui").getString("render", "gpu") == "soft" && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE_FAST")
     Boot.initFast()
     Perf.start()

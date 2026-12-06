@@ -81,6 +81,20 @@ object DeskLyric {
         return PluginExtV4.deskLyricOverlays().firstOrNull { it.fullKey == styleKey }
     }
 
+    /** 插件对自己的 desklyric 样式调用 nk.overlay / 托盘 / 快捷键时，落到这个共用窗口（插件接口 v4 5.1）；桌面端启动时登记 */
+    val pluginSurface = object : PluginExtV4.DeskSurface {
+        override fun selected(fullKey: String) = styleKey == fullKey
+        override fun show(fullKey: String, visible: Boolean) {
+            if (visible) { styleKey = fullKey; on = true } else if (styleKey == fullKey) on = false
+            save()
+        }
+        override fun setLocked(locked: Boolean?) { this@DeskLyric.locked = locked ?: !this@DeskLyric.locked; save() }
+        override fun reset() = resetPos()
+        override fun state(fullKey: String): org.json.JSONObject = org.json.JSONObject()
+            .put("surface", "desklyric").put("selected", selected(fullKey)).put("visible", on && selected(fullKey))
+            .put("locked", locked).put("x", x).put("y", y).put("width", width).put("height", height)
+    }
+
     /** 当前一句和下一句（或翻译），给通知栏用 */
     fun lineAt(lines: List<LyricLine>, pos: Long): Pair<String, String>? {
         if (lines.isEmpty()) return null
