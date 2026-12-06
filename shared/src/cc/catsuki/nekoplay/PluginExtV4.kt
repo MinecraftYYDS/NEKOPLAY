@@ -169,11 +169,11 @@ object PluginExtV4 {
         )
     }
 
-    /** 插件声明的全部设置项的当前值（已校验，缺省用 default），供 layout(ctx) 的 ctx.settings 使用 */
+    /** 插件声明的全部设置项的当前值（已校验，缺省用 default），供 layout(ctx) 的 ctx.settings 使用；动作按钮没有值，不放进去 */
     fun settingValues(pid: String): JSONObject {
         val s = Plugins.get(pid) ?: return JSONObject()
         val out = JSONObject()
-        for (sp in settingsOf(s)) out.put(sp.key, settingValue(sp))
+        for (sp in settingsOf(s)) if (sp.type != "action") out.put(sp.key, settingValue(sp))
         return out
     }
 
@@ -181,7 +181,8 @@ object PluginExtV4 {
         val def = sp.defaultRaw?.let { runCatching { JSONArray("[$it]").opt(0) }.getOrNull() }
         return when (sp.type) {
             "switch" -> readStoreBool(sp.pid, sp.key, def == true)
-            "slider" -> readStoreFloat(sp.pid, sp.key, (def as? Number)?.toFloat() ?: sp.min).coerceIn(sp.min, sp.max).toDouble()
+            // 经字符串转回 Double：0.92f 直接 toDouble() 会变成 0.9200000166893005，插件拿到的要和写进去的一样
+            "slider" -> readStoreFloat(sp.pid, sp.key, (def as? Number)?.toFloat() ?: sp.min).coerceIn(sp.min, sp.max).toString().toDouble()
             "select" -> {
                 val cur = readStoreString(sp.pid, sp.key, def?.toString().orEmpty())
                 (sp.options.firstOrNull { it.key == cur } ?: sp.options.firstOrNull { it.key == def?.toString() } ?: sp.options.firstOrNull())?.value ?: ""

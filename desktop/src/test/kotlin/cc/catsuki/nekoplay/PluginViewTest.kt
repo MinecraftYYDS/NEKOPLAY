@@ -122,6 +122,7 @@ class PluginViewTest {
               { section: 'lyric', key: 'grad', type: 'colors', count: 2, default: ['#FFFFFF', '#000000'], when: { palette: 1 } },
               { section: 'lyric', key: 'name', type: 'text', maxLength: 3 },
               { section: 'lyric', key: 'scale', type: 'slider', min: 0.8, max: 1.2, default: 1 },
+              { section: 'lyric', key: 'reset', type: 'action', title: '回正', action: 'overlay.reset:x' },
             ]});
         """.trimIndent())
         Plugins.set(s.id, true)
@@ -130,6 +131,7 @@ class PluginViewTest {
         assertEquals("#11223344", v.getString("tint"))
         assertEquals(listOf("#FFFFFF", "#000000"), v.getJSONArray("grad").let { a -> (0 until a.length()).map { a.getString(it) } })
         assertEquals(1.0, v.getDouble("scale"), 0.001)
+        assertFalse(v.has("reset"), "动作按钮没有值，不进 ctx.settings")
         val spec = PluginExtV4.settingsOf(s).first { it.key == "grad" }
         assertNotNull(spec.whenCond)
 
@@ -142,6 +144,8 @@ class PluginViewTest {
         assertEquals("#11223344", v.getString("tint"), "非法颜色回落默认值")
         assertEquals("abc", v.getString("name"))
         assertEquals(1.2, v.getDouble("scale"), 0.001)
+        PluginExtV4.writeStore(s.id, "scale", 0.92)
+        assertEquals(0.92, PluginExtV4.settingValues(s.id).getDouble("scale"), "滑块值原样交给插件，不带单精度的尾数")
         Plugins.delete(s.id)
     }
 }
