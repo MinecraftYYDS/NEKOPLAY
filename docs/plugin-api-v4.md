@@ -8,7 +8,7 @@ Plugin API v4 在 v3（QuickJS 沙箱 + 细粒度权限 + 能力探测）基础�
 2. **通用声明式浮窗引擎（`overlay.window`）**：内置透明置顶、点击穿透、拖拽、八向缩放、多屏边界记忆、一键回正、播放自动唤出、鼠标移开全透明隐去工具栏与底板。
 3. **声明式设置分区挂载（`settings.section`）**：插件可直接将 `switch / slider / select / action` 挂载到本体任意设置分区（`look / layout / lyric / play / storage / desktop / data / adv`），直连插件隔离存储 `nk.store`。
 4. **声明式托盘菜单（`tray.menu`）**：插件可注册托盘项，并可直接复用内置命令（`player.*` / `overlay.*` / `lyric.offset:<ms>`）。
-   > `commands`（命令与默认快捷键）和 `slots`（界面插槽）目前只解析声明，宿主还没有接上，所以 `nk.host.has('commands')`、`nk.host.has('ui.slots')` 返回 false。全局快捷键注册器接入后，`commands` 与 `hotkeys` 权限一起上线。
+   > `commands`（命令与默认快捷键）已经接上：获授 `hotkeys` 权限的插件，`commands[].defaultHotkey` 会注册成系统全局快捷键（目前只在 Windows 生效，见第 3 节「命令与全局快捷键」）。`slots`（界面插槽）仍然只解析声明，`nk.host.has('ui.slots')` 返回 false。
 5. **命名布局参数覆写（`layout.tokens`）**：允许授权插件覆写播放页等界面的命名布局参数（如 `player.lyrics.topMinDp`），不再为个人排版偏好硬编码魔数。
 
 ---
@@ -20,6 +20,7 @@ Plugin API v4 在 v3（QuickJS 沙箱 + 细粒度权限 + 能力探测）基础�
 | `overlay` | 低 | 声明并控制桌面透明置顶悬浮窗（`overlays`、`nk.overlay`） |
 | `tray` | 低 | 在系统托盘右键菜单挂载快捷操作项（`tray`） |
 | `layout` | 低 | 覆写界面命名布局参数（`layoutTokens`） |
+| `hotkeys` | 中 | 注册系统全局快捷键（`commands[].defaultHotkey`），窗口没有焦点时也能响应；安装时要用户确认 |
 
 ---
 
@@ -81,6 +82,22 @@ nk.registerFeature({
 });
 ```
 
+### 命令与全局快捷键
+
+```js
+// @permissions hotkeys
+nk.registerFeature({
+  commands: [
+    { id: 'toggle', title: '播放 / 暂停', defaultHotkey: 'Ctrl+Alt+P', action: 'player.toggle' },
+    { id: 'myCmd', title: '自定义动作', defaultHotkey: 'Ctrl+Alt+F9', action: 'myCmd' },  // 不是内置命令时回调插件 onAction('myCmd')
+  ],
+});
+```
+
+- 写法：至少一个修饰键（`Ctrl` / `Alt` / `Shift` / `Win`）加一个键（`A`–`Z`、`0`–`9`、`F1`–`F12`、`Space`、`Up` / `Down` / `Left` / `Right`），用 `+` 连接，大小写不限。
+- 只有获授 `hotkeys` 权限的插件会注册；目前只在 Windows 生效。两个插件写了同一组合键时先注册的生效，后一个不注册。
+- 注册结果（已注册、被别的程序占用、写法不对、和其他插件冲突、没有权限、平台不支持）显示在插件详情页。
+
 ### 原生绑定路径一览
 - **曲目**：`$track.title`、`$track.artist`、`$track.album`
 - **播放**：`$player.playing`
@@ -128,11 +145,13 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 |---|---|---|
 | 窗口 | 不单独开窗，和本体经典样式共用同一个桌面歌词窗口 | 独立浮窗，可以多开（挂件、时钟、信息条） |
 | 怎么选用 | 设置 → 歌词 →「桌面歌词样式」单选：NEKOPLAY 经典 + 所有已启用插件的 `desklyric` 样式 | 插件自己用 `nk.overlay` / 设置项 / 托盘打开 |
-| 拖动、八向缩放、跨屏位置、锁定穿透、播放时自动开启、托盘项、全局快捷键 | 本体统一托管，所有样式共用一份位置和尺寸；切到 `minSize` 更大的样式时窗口自动放大到 `minSize` | 本体按浮窗各自托管 |
+| 拖动、八向缩放、跨屏位置、锁定穿透、托盘项、全局快捷键 | 本体统一托管，所有样式共用一份位置和尺寸；切到 `minSize` 更大的样式时窗口自动放大到 `minSize`。锁定后鼠标悬停 3 秒，本体在窗口顶部画出解锁按钮，插件不用自己画 | 本体按浮窗各自托管 |
+| `autoShowOnPlay`（开始播放时自动打开） | 不生效：桌面歌词开不开由用户决定 | 生效 |
+| `resizable` / `clickThroughWhenLocked` | `resizable: false` 时不显示缩放把手；锁定一律点击穿透 | 都生效 |
 
 **互斥**：同一时间只显示一种桌面歌词样式。选中插件样式后，经典样式让位。
 
-**回落**：选中的插件被停用、卸载，或 `layout` 进入降级（5.2 护栏 2）时，本体切回经典样式，窗口位置和尺寸不变。插件恢复后不自动切回，用户在设置里重新选。
+**回落**：选中的插件被停用、卸载、收回 `overlay` 权限、新版本不再提供这个样式，或 `layout` 进入降级（5.2 护栏 2）时，本体切回经典样式，窗口位置和尺寸不变。插件恢复后不自动切回，用户在设置里重新选。
 
 本体经典样式长期保留，作为离线可用的默认样式和回落目标。
 
@@ -141,7 +160,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 `layout` 有两种写法，宿主都支持：
 
 - **静态节点树**（第 3 节的写法）：适合简单挂件，不调用 JS。
-- **函数** `layout(ctx) => node`：返回一棵节点树（5.3）。本体在下面这些时机调用一次，逐帧变化的部分写成绑定（5.6），不回调 JS。
+- **函数** `layout(ctx) => node`：同步返回一棵节点树（5.3），不能写成 `async` 函数（返回 Promise 按脚本异常处理）。本体在下面这些时机调用一次，逐帧变化的部分写成绑定（5.6），不回调 JS。
 
 触发重算的时机：
 
@@ -150,7 +169,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 | `init` | 浮窗首次显示 |
 | `line` | 当前句变化（`ctx.index` 变了） |
 | `track` | 换歌、歌词加载完成 |
-| `settings` | 插件自己的设置项或 `nk.store` 变化 |
+| `settings` | 插件自己的设置项的值变化（包括脚本用 `nk.store.set` 改了设置项对应的键）；和设置项无关的 `nk.store` 键变化不触发，layout 里写存储不会自激 |
 | `size` | 窗口尺寸变化：32–50ms 内合并，且宽或高变化 ≥ 4dp 才触发 |
 | `play` | 播放 / 暂停切换 |
 | `theme` | 皮肤或深浅色变化 |
@@ -203,7 +222,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 | `text` | `text`（字符串，或 5.6 的实时值）、`font`、`align`（`'start'` / `'center'` / `'end'`）、`fill`、`stroke`、`shadow`、`alpha`、`maxLines`（默认 1）、`overflow: 'ellipsis'`、`fit`（5.5）、`sweep`（5.6）、`key` / `transition`（5.6）、`visibleWhen` |
 | `rect` | `fill`、`radius`、`alpha`、`w` / `h`、`weight`、`visibleWhen` |
 | `spacer` | `w` / `h`（兼容旧字段 `width` / `height`） |
-| `toolbar` | `items: [{ label, action, visibleWhen, activeWhen, enabledWhen }]`。`enabledWhen` 为 false 时按钮置灰、不可点、仍占位，避免工具栏跳动。按钮文字固定为白色，放在浅色底上时在下面垫一层深色（`bg` 或叠放一个 `rect`）；按钮放不下时多出的会被挤掉，给工具栏留够宽度 |
+| `toolbar` | `color`、`items: [{ label, action, color, visibleWhen, activeWhen, enabledWhen }]`。`enabledWhen` 为 false 时按钮置灰、不可点、仍占位，避免工具栏跳动。按钮文字默认白色；`color`（颜色或主题变量，写在 `toolbar` 上管全部按钮，写在单个按钮上只管它自己）用 `nk.host.has('view.toolbarColor')` 探测，没有这个能力的本体上文字固定白色，放在浅色底上时请在下面垫一层深色（`bg` 或叠放一个 `rect`）。按钮放不下时多出的会被挤掉，给工具栏留够宽度 |
 
 **兼容旧写法**：第 3 节的 `text` 简写字段继续有效：`size` → `font.size`、`weight` → `font.weight`、`color` → `fill`。`lyricLine` 作为 `text` 的别名保留，宿主按下表展开，新插件请直接写 `text`：
 
@@ -290,7 +309,7 @@ data class OverlayTreeState(
 | 设置项（5.7）及其解析 | `ui/screens/PluginSettingsUi.kt`、`PluginExtV4.settingsOf` / `SettingSpec` | Claude |
 | `layout(ctx)` 调用、`ctx` 组装、重算时机、护栏、`OverlayTreeState` | `PluginOverlayRuntime.kt`、`PluginBridge.kt`、`PluginExtV4.kt` 其余部分 | Gemini |
 | `surface` 互斥与回落、共用窗口宿主、样式单选、Windows 鼠标命中层、跨屏 DPI 保护 | `PluginOverlayHost.kt`、`DeskLyric`、设置页 | Gemini |
-| 全局快捷键，接上后与 `commands`、`hotkeys` 权限一起上线 | 桌面端，泛化自 PR #12 | Gemini |
+| 全局快捷键，与 `commands`、`hotkeys` 权限一起上线（已上线，见第 3 节「命令与全局快捷键」） | `PluginHotkeys.kt`、桌面端 `WinGlobalHotkeys.kt`，泛化自 PR #12 | Gemini |
 
 ### 5.9 能力名
 
@@ -306,6 +325,7 @@ data class OverlayTreeState(
 | `view.sweep` | 5.6 的 `sweep` |
 | `view.live` | 5.6 的实时值 |
 | `view.transition` | 5.6 的换句动画 |
+| `view.toolbarColor` | 5.3 `toolbar` 和按钮的 `color` |
 | `settings.when` | 5.7 的 `when` 和 `select` 的 `{ value, label }` |
 | `settings.color` | 5.7 的 `color`、`colors` |
 | `settings.text` | 5.7 的 `text` |
