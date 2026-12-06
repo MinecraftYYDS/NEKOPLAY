@@ -194,7 +194,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 | 节点 | 字段 |
 |---|---|
 | `column` / `row` | `children`、`gap`、`padding`、`align`（`'start'` / `'center'` / `'end'`，交叉轴）、`justify`（主轴，同上加 `'between'`）、`w` / `h`（dp，可选）、`weight`（在父容器里按比例分剩余空间）、`bg`、`bgWhen`、`visibleWhen` |
-| `box` | 子节点叠放：`children`、`align`（`'topStart'` … `'center'` … `'bottomEnd'`）、`padding`、`w` / `h`、`weight`、`bg`、`bgWhen`、`visibleWhen` |
+| `box` | 子节点叠放：`children`、`align`（`'topStart'` … `'center'` … `'bottomEnd'`；`'start'` / `'end'` 等同 `'centerStart'` / `'centerEnd'`）、`padding`、`w` / `h`、`weight`、`bg`、`bgWhen`、`visibleWhen` |
 
 叶子：
 
@@ -203,7 +203,7 @@ overlays: [{ id: 'qq', surface: 'desklyric', title: '类 QQ 音乐样式', defau
 | `text` | `text`（字符串，或 5.6 的实时值）、`font`、`align`（`'start'` / `'center'` / `'end'`）、`fill`、`stroke`、`shadow`、`alpha`、`maxLines`（默认 1）、`overflow: 'ellipsis'`、`fit`（5.5）、`sweep`（5.6）、`key` / `transition`（5.6）、`visibleWhen` |
 | `rect` | `fill`、`radius`、`alpha`、`w` / `h`、`weight`、`visibleWhen` |
 | `spacer` | `w` / `h`（兼容旧字段 `width` / `height`） |
-| `toolbar` | `items: [{ label, action, visibleWhen, activeWhen, enabledWhen }]`。`enabledWhen` 为 false 时按钮置灰、不可点、仍占位，避免工具栏跳动 |
+| `toolbar` | `items: [{ label, action, visibleWhen, activeWhen, enabledWhen }]`。`enabledWhen` 为 false 时按钮置灰、不可点、仍占位，避免工具栏跳动。按钮文字固定为白色，放在浅色底上时在下面垫一层深色（`bg` 或叠放一个 `rect`）；按钮放不下时多出的会被挤掉，给工具栏留够宽度 |
 
 **兼容旧写法**：第 3 节的 `text` 简写字段继续有效：`size` → `font.size`、`weight` → `font.weight`、`color` → `fill`。`lyricLine` 作为 `text` 的别名保留，宿主按下表展开，新插件请直接写 `text`：
 
@@ -266,7 +266,7 @@ sweep: { line: 12, fill: { gradient: 'vertical', colors: ['#7CFFB2', '#2BD47D'] 
 | 新类型 `text` | `maxLength` 默认 200，上限 200 |
 | `when` | `{ key: value, ... }`，所有键都等于给定值时才显示，用于「选了自定义配色才显示颜色设置」这类条件；与现有 `visibleWhen` 表达式可以同时写，两者都满足才显示 |
 
-设置项的值进 `ctx.settings`，改动后按 5.2 的 `settings` 时机重算 `layout`。
+设置项的值进 `ctx.settings`（`action` 没有值，不出现；滑块值是数字，和设置里显示的一致），改动后按 5.2 的 `settings` 时机重算 `layout`。
 
 ### 5.8 宿主内部接口（给实现者）
 
@@ -311,6 +311,8 @@ data class OverlayTreeState(
 | `settings.text` | 5.7 的 `text` |
 
 ### 5.10 示例：类 QQ 双行交错歌词
+
+下面是骨架，便于看清各部分怎么配合。完整实现见官方插件仓库的 `qq_desktop_lyric.js`（工具栏和间奏圆点共用顶部一条、字号按本体范围夹好、四套配色加自定义渐变、只有 v4 首版的本体上退回静态节点树）；不涉及歌词的独立浮窗示例见同仓库的 `now_playing_card.js`：歌名、歌手、进度都写成绑定，不需要 `player.read`。
 
 ```js
 // @id qq_desktop_lyric
