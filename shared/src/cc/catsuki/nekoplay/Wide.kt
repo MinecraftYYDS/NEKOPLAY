@@ -384,7 +384,7 @@ import kotlinx.coroutines.launch
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), ls, contentPadding = PaddingValues(start = 18.dp, end = 10.dp, bottom = 12.dp)) {
-            itemsIndexed(st.queue, key = { i, x -> "$i:${x.id}" }, contentType = { _, _ -> "track" }) { i, x ->
+            itemsIndexed(st.queue, key = { i, x -> rowKey(i, x.id) }, contentType = { _, _ -> "track" }) { i, x ->
                 TrackRow(x, i == st.index, null) { Engine.playAt(i) }
             }
         }

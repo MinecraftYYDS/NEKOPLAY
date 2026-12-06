@@ -112,6 +112,19 @@ object Downloads {
         save()
     }
 
+    /**
+     * 下载线程刷新进度、主线程加入 / 取消下载会同时改 active 和 jobs：一律用 update 原子地读改写，
+     * 不然新加的任务会被进度刷新覆盖掉、永远不开始下载（0.7.0「下载任务丢失」）
+     */
+    internal fun reportProgress(id: String, frac: Float) = active.update { if (id in it) it + (id to frac) else it }
+
+    /** 一首结束（成功、失败或取消）：从进行中和任务列表移掉 */
+    internal fun finished(id: String) {
+        active.update { it - id }
+        jobs.update { l -> l.filter { it.first.id != id } }
+        hasAny = items.value.isNotEmpty() || active.value.isNotEmpty()
+    }
+
     internal fun isHlsUrl(url: String): Boolean =
         url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) || ".m3u8" in url.lowercase()
 
@@ -143,7 +156,7 @@ object Downloads {
                             val nowMs = System.currentTimeMillis()
                             if (nowMs - lastMs >= 120L) {
                                 last = got; lastMs = nowMs
-                                active.update { if (t.id in it) it + (t.id to got.toFloat() / total) else it }
+                                reportProgress(t.id, got.toFloat() / total)
                             }
                         }
                     }
@@ -164,9 +177,7 @@ object Downloads {
             tmp.delete()
             failed.update { it + (t.id to Triple(t, quality, e.message ?: "未知错误")) }
         } finally {
-            active.update { it - t.id }
-            jobs.update { l -> l.filter { it.first.id != t.id } }
-            hasAny = items.value.isNotEmpty() || active.value.isNotEmpty()
+            finished(t.id)
         }
     }
 

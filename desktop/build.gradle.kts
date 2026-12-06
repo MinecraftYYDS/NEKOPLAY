@@ -40,6 +40,8 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // 属性测试：随机生成输入并自动缩小反例（只用于测试，不进安装包）
+    testImplementation("io.kotest:kotest-property:6.2.7")
     // 内嵌网页：Windows 用系统 WebView2；Linux 用 JavaFX WebView；macOS 不打包 JavaFX（避开与 Skiko Metal 冲突且省 42MB）
     val os = System.getProperty("os.name").lowercase()
     val arm = System.getProperty("os.arch") in listOf("aarch64", "arm64")

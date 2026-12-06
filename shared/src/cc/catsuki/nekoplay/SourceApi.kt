@@ -26,6 +26,12 @@ data class Track(
     }
 }
 
+/**
+ * 列表行标识：「序号:ID」。同一个列表里 ID 可能重复（插件返回的结果、加了两次的歌），只用 ID 会让列表崩溃；
+ * 序号和 ID 之间必须有分隔符，不然第 1 行 ID 23 和第 12 行 ID 3 拼出来都是「123」（0.7.0「列表偶发崩溃」）
+ */
+fun rowKey(index: Int, id: String): String = "$index:$id"
+
 data class Artist(val id: String, val name: String, val pic: String?, val brief: String, val songs: Int, val albums: Int, val hot: List<Track>, val followed: Boolean = false)
 data class Album(val id: String, val name: String, val pic: String?, val size: Int, val year: String, val artist: String = "")
 data class User(val uid: String, val name: String, val avatar: String?, val bg: String?, val signature: String, val level: Int, val listened: Int, val follows: Int, val fans: Int, val followed: Boolean = false)

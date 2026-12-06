@@ -106,7 +106,7 @@ import kotlinx.coroutines.launch
                 }
                 val h = if (Screen.wide) 260.dp else 190.dp
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(shots, key = { i, u -> "$i:$u" }) { _, u ->
+                    itemsIndexed(shots, key = { i, u -> rowKey(i, u) }) { _, u ->
                         Box(Modifier.height(h).aspectRatio(1.6f).clipToBounds().background(p.l3).nbf(1.dp, if (zoom == u) p.p else p.l2).press { zoom = if (zoom == u) null else u }) {
                             AsyncImage(u, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                         }

@@ -154,6 +154,9 @@ object Store {
     /** 同一个文件的写入排队执行：共用「名字.tmp」临时文件，并发写会互相覆盖出半截 JSON；排队中的旧快照直接作废 */
     private val writeLock = kotlinx.coroutines.sync.Mutex()
     private val writeJobs = HashMap<String, Job>()
+    /** 测试用：等排队中的列表文件写完 */
+    internal suspend fun awaitWrites() = synchronized(writeJobs) { writeJobs.values.toList() }.forEach { it.join() }
+    internal fun tracksFile(name: String) = File(dir, "$name.json")
     private fun writeTracks(name: String, l: List<Track>) = synchronized(writeJobs) {
         writeJobs[name]?.cancel()
         io.launch {

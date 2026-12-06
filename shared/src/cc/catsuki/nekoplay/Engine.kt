@@ -71,8 +71,10 @@ object Engine {
     private var queuing = false
     /** 每次撤掉排队都 +1：取地址途中队列 / 模式变了，回来时作废，不把过期的下一首排进去 */
     private var queueGen = 0
-    /** 快播完时（剩 12 秒）把下一首排到播放器里 */
-    private fun maybeQueueNext() {
+    /** 测试用：现在排在播放器里的下一首是队列里的第几首（-1 = 没排） */
+    internal val queuedNextIndex: Int get() = queuedIndex
+    /** 快播完时（剩 12 秒）把下一首排到播放器里（internal 只为让属性测试直接触发） */
+    internal fun maybeQueueNext() {
         val s = state.value
         if (!gapless || queuedIndex >= 0 || queuing || !audio.isPlaying || s.queue.size < 2 || s.mode == Mode.LOOP_ONE || Sleep.holdNext) return
         val cur = s.current ?: return
@@ -151,15 +153,12 @@ object Engine {
             var t0 = System.currentTimeMillis(); var tick = 0
             while (isActive) {
                 if (!audio.isPlaying) {
-                    if (!audio.idle && opened) { val p = audio.position; if (position.value != p) position.value = p }
+                    pollPosition()
                     state.first { it.playing }
                     t0 = System.currentTimeMillis()
                 }
-                if (!audio.idle && opened) {
-                    val p = audio.position
-                    if (audio.isPlaying || position.value != p) position.value = p
-                    if (audio.isPlaying && fade.pendingRamp) startRampIn()
-                }
+                pollPosition()
+                if (!audio.idle && opened && audio.isPlaying && fade.pendingRamp) startRampIn()
                 runCatching { buffered.value = if (state.value.cached) Long.MAX_VALUE else audio.buffered }
                 if (tick % 4 == 0) {
                     if (info.value == null && audio.isPlaying) info.value = audio.info()?.let { if (it.kbps == 0 && localKbps > 0) it.copy(kbps = localKbps) else it }
@@ -173,6 +172,11 @@ object Engine {
             }
         }
         Store.restoreQueue()?.let { (q, i, pos) -> state.value = state.value.copy(queue = q, index = i); load(i, false, pos) }
+    }
+
+    /** 把播放器进度同步到界面。新歌还没打开（opened = false）时播放器里是上一首的残留进度，不能读（#1） */
+    internal fun pollPosition() {
+        if (!audio.idle && opened) { val p = audio.position; if (position.value != p) position.value = p }
     }
 
     fun playList(list: List<Track>, start: Int, shuffle: Boolean = false) {

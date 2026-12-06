@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
             w == null -> item { T("LOADING", 13, p.s, mono = true, ls = .08f, modifier = Modifier.padding(vertical = 28.dp)) }
             w.entries.isEmpty() -> item { T(tr("这首歌还没有百科信息"), 13, p.s, modifier = Modifier.padding(vertical = 28.dp)) }
             // key 带序号：插件给了同名的两项（比如两个「标签」）也不会让列表崩掉
-            else -> itemsIndexed(w.entries, key = { i, e -> "$i:${e.title}" }) { _, e ->
+            else -> itemsIndexed(w.entries, key = { i, e -> rowKey(i, e.title) }) { _, e ->
                 Column(Modifier.fillMaxWidth().cascadeEnter().bottomLine().padding(vertical = 12.dp)) {
                     T(e.title, 12, p.s, 700, mono = true, ls = .06f)
                     if (e.values.isNotEmpty()) {
