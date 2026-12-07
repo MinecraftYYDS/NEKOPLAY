@@ -1,6 +1,12 @@
 package cc.catsuki.nekoplay
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.delay
 
@@ -41,6 +47,20 @@ class LyricClock(private val snapMs: Long = 600, private val maxExtrapolateMs: L
         shown = next
         return shown
     }
+}
+
+/**
+ * 歌词时间（已加偏移）：播放中每帧用 [LyricClock] 平滑推进，暂停时跟随拖动；换歌、播放 / 暂停、改偏移时重新校准。
+ * 只在 derivedStateOf / 绘制阶段读它，扫色期间不会逐帧重组。[smooth] 为 false 时直接用引擎采样（不需要逐帧走的界面）。
+ */
+@Composable fun rememberLyricNow(trackId: String?, playing: Boolean, offset: Long, smooth: Boolean = true): LongState {
+    if (smooth) DisposableEffect(Unit) { Engine.fastPos++; onDispose { Engine.fastPos-- } }
+    val now = remember(trackId) { mutableLongStateOf(Engine.position.value + offset) }
+    LaunchedEffect(trackId, playing, offset, smooth) {
+        now.longValue = Engine.position.value + offset
+        if (!playing || !smooth) Engine.position.collect { raw -> now.longValue = raw + offset } else runLyricClock(now, offset)
+    }
+    return now
 }
 
 /** 播放中每帧把 [now] 推进到平滑后的歌词时间；协程被取消（换行、暂停、改偏移）时结束 */

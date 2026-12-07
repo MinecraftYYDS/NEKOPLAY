@@ -21,7 +21,7 @@ class PluginToolbarRenderTest {
         val scene = ImageComposeScene(240, 40, Density(1f)) {
             CompositionLocalProvider(LocalPal provides Dark) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF808080))) {
-                    OverlayNodeView(tree, OverlayFrame(PluginBindings.Ctx(pid = "_tb"), emptyList(), -1, 0L, {}, FitGroups()), Modifier.fillMaxSize())
+                    OverlayNodeView(tree, OverlayFrame(PluginBindings.Ctx(pid = "_tb"), emptyList(), -1, androidx.compose.runtime.mutableLongStateOf(0L), {}, FitGroups()), Modifier.fillMaxSize())
                 }
             }
         }

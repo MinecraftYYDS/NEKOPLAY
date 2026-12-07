@@ -52,7 +52,9 @@ internal fun OverlayTextNode(node: JSONObject, f: OverlayFrame, modifier: Modifi
 
 @Composable
 private fun TextBody(node: JSONObject, f: OverlayFrame, modifier: Modifier) {
-    val text = resolveText(node, f) ?: return
+    // 实时值（间奏圆点、播放时间）读平滑时钟：只在显示的文字变了时重组
+    val resolved = remember(node, f) { derivedStateOf { resolveText(node, f) } }
+    val text = resolved.value ?: return
     val font = node.optJSONObject("font")
     val size = (font?.optDouble("size", Double.NaN)?.takeIf { !it.isNaN() } ?: node.optDouble("size", 14.0)).toFloat().coerceIn(10f, 72f)
     val weight = (font?.optInt("weight", 0)?.takeIf { it > 0 } ?: node.optInt("weight", 600)).coerceIn(100, 900)
@@ -95,8 +97,11 @@ private fun TextBody(node: JSONObject, f: OverlayFrame, modifier: Modifier) {
             BasicText(text, style = style.copy(brush = fill, shadow = if (strokePx > 0f) null else shadow), maxLines = maxLines, overflow = overflow, onTextLayout = { lay = it })
             if (sweep != null && sweepFill != null) {
                 val line = sweep.opt("line").let { if (it == "current") f.curIdx else (it as? Number)?.toInt() ?: -1 }
-                val progress = PluginView.sweepProgress(f.lines, line, f.curIdx, f.posMs, sweep.optString("mode", "auto"))
-                if (progress > 0f) BasicText(text, style = style.copy(brush = sweepFill), maxLines = maxLines, overflow = overflow, modifier = Modifier.drawWithContent {
+                val mode = sweep.optString("mode", "auto")
+                // 进度在绘制阶段算：时钟每帧走，只重画这一层（#27）
+                BasicText(text, style = style.copy(brush = sweepFill), maxLines = maxLines, overflow = overflow, modifier = Modifier.drawWithContent {
+                    val progress = PluginView.sweepProgress(f.lines, line, f.curIdx, f.posMs, mode)
+                    if (progress <= 0f) return@drawWithContent
                     if (progress >= 1f) { drawContent(); return@drawWithContent }
                     val lr = lay ?: return@drawWithContent
                     val left = lr.getLineLeft(0); val w = lr.getLineRight(0) - left

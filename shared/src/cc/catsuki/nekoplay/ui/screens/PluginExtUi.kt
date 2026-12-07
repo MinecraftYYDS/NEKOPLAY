@@ -32,11 +32,14 @@ fun dispatchPluginExtAction(pid: String, action: String, nav: Nav? = null, overl
     }
 }
 
-/** 一帧里节点需要的播放数据：渲染器逐帧读它，不回调 JS */
+/**
+ * 一帧里节点需要的播放数据：渲染器逐帧读它，不回调 JS。
+ * [clock] 是平滑后的歌词时间；扫色在绘制阶段读 [posMs]，只重画不重组（#27）
+ */
 internal class OverlayFrame(
-    val ctx: PluginBindings.Ctx, val lines: List<LyricLine>, val curIdx: Int, val posMs: Long,
+    val ctx: PluginBindings.Ctx, val lines: List<LyricLine>, val curIdx: Int, val clock: LongState,
     val onAction: (String) -> Unit, val fits: FitGroups,
-)
+) { val posMs: Long get() = clock.longValue }
 
 /** 同组自适应字号（5.5）的登记处：每个 text 报告自己放得下需要的比例，组内取最小 */
 internal class FitGroups {
@@ -66,18 +69,18 @@ fun PluginOverlayTree(state: OverlayTreeState, pid: String, hovered: Boolean, lo
     if (tree == null || state.fallback) return
     PluginExtV4.storeRev
     val st by Engine.state.collectAsState()
-    val pos by Engine.position.collectAsState()
     val track = st.current
     val lines = rememberLyricLines(track?.id).value.orEmpty()
-    val effPos = pos + (track?.let { LyricOffset.of(it.id) } ?: 0L)
-    val curIdx = remember(lines, effPos) { if (lines.isEmpty() || effPos < lines[0].t) -1 else Lrc.indexAt(lines, effPos) }
+    // 和经典桌面歌词同一个时钟：采样之间按帧插值，扫色不再一格一格跳（#27）；只有换句才重组
+    val now = rememberLyricNow(track?.id, st.playing, track?.let { LyricOffset.of(it.id) } ?: 0L, smooth = remember(tree) { PluginView.usesClock(tree) })
+    val curIdx by remember(lines) { derivedStateOf { now.longValue.let { p -> if (lines.isEmpty() || p < lines[0].t) -1 else Lrc.indexAt(lines, p) } } }
     val cur = lines.getOrNull(curIdx)
     val ctx = PluginBindings.Ctx(
         pid = pid, hovered = hovered, locked = locked, playing = st.playing, hasTranslation = remember(lines) { lines.any { !it.tr.isNullOrBlank() } },
         track = track, lyricCurrent = cur?.text.orEmpty(), lyricNext = lines.getOrNull(curIdx + 1)?.text.orEmpty(), lyricTranslation = cur?.tr.orEmpty(),
     )
     val fits = remember(state.rev) { FitGroups() }
-    OverlayNodeView(tree, OverlayFrame(ctx, lines, curIdx, effPos, onAction, fits), modifier)
+    OverlayNodeView(tree, OverlayFrame(ctx, lines, curIdx, now, onAction, fits), modifier)
 }
 
 @Composable

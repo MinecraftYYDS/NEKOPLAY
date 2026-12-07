@@ -44,6 +44,16 @@ object PluginView {
      * 把 v4 首版的 lyricLine 节点展开成等价的 text 节点（5.3 对照表）。
      * 返回 null 表示该槽位没有文字（宿主留一点高度占位）。
      */
+    /** 节点树里有没有需要逐帧走的东西：扫色、实时值、lyricLine（自带扫色）。没有时不开逐帧时钟 */
+    fun usesClock(node: JSONObject, depth: Int = 0): Boolean {
+        if (depth > 16) return false
+        if (node.has("sweep") || node.optJSONObject("text")?.has("live") == true || node.optString("type").equals("lyricLine", true)) return true
+        return listOf("children", "items").any { k ->
+            val a = node.optJSONArray(k) ?: return@any false
+            (0 until a.length()).any { i -> a.optJSONObject(i)?.let { usesClock(it, depth + 1) } == true }
+        }
+    }
+
     fun expandLyricLine(node: JSONObject, lines: List<LyricLine>, curIdx: Int, fallbackTitle: String): JSONObject? {
         val bind = node.optString("bind", "\$lyric.current")
         val idx = when (bind) {
