@@ -115,6 +115,7 @@ import kotlinx.coroutines.withContext
         item { SwitchRow("进度条显示缓存", "进度条上用深一点的颜色标出已经下载好的部分", UiPref.showBuffer) { UiPref.showBuffer = it; UiPref.save() } }
        }
        "lyric" -> settingsLyricSection(nav, p)
+       "desklyric" -> deskLyricSettings(p)
        "play" -> {
         item { NavRow(if (Plat.isDesktop) "音质" else "Wi-Fi 音质", "在线播放的档位，拿不到时自动降一档", SourceApi.LEVEL_LABELS[Engine.quality.coerceIn(0, 4)]) { qualitySheet(nav) } }
         if (!Plat.isDesktop) item { NavRow("流量音质", "用手机流量时换成这个档位", if (Engine.qualityCell < 0) "同 Wi-Fi" else SourceApi.LEVEL_LABELS[Engine.qualityCell]) { cellQualitySheet(nav) } }

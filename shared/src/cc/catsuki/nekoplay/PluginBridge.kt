@@ -29,7 +29,7 @@ object PluginBridge {
         "lyric.transform", "page.route", "crypto.sha", "crypto.hmac", "ui.copy", "net.hosts", "perms.query", "menu.track", "meters.bar",
         "overlay.window", "overlay.surface", "overlay.layoutFn", "settings.section", "tray.menu", "commands", "layout.tokens", "lyric.binding",
         "view.box", "view.style", "view.fit", "view.sweep", "view.live", "view.transition", "view.toolbarColor",
-        "settings.when", "settings.color", "settings.text",
+        "settings.when", "settings.color", "settings.text", "settings.desklyric",
     )
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")

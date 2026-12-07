@@ -108,9 +108,10 @@ object DeskLyric {
     }
 }
 
-/** 设置页里的桌面歌词详细配置项 */
+/** 设置 → 歌词 → 桌面歌词设置 子页（#26）：样式、外观、窗口；插件样式的选项由设置页接在后面 */
 fun LazyListScope.deskLyricSettings(p: Pal) {
     val pluginStyles = PluginExtV4.deskLyricOverlays()
+    if (pluginStyles.isNotEmpty()) item { Group("STYLE") }
     if (pluginStyles.isNotEmpty()) item(key = "dl_style_picker") {
         val labels = listOf(tr("NEKOPLAY 经典")) + pluginStyles.map { it.title }
         val keys = listOf("") + pluginStyles.map { it.fullKey }
@@ -119,7 +120,7 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
             ChipRow(labels, sel) { i -> DeskLyric.styleKey = keys[i]; DeskLyric.save() }
         }
     }
-    item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
+    item { Group("APPEARANCE") }
     item {
         SetLine("桌面歌词字号", "悬浮歌词主句大小（18–60）") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +151,8 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
     item { SwitchRow("桌面歌词逐字高亮", "随播放进度平滑染色；关闭后整句以高亮色显示", DeskLyric.karaoke) { DeskLyric.karaoke = it; DeskLyric.save() } }
     item { SwitchRow("字体加粗", "开启使用 800 粗体，关闭使用 500 常规字重", DeskLyric.bold) { DeskLyric.bold = it; DeskLyric.save() } }
     item { SwitchRow("文字深色描边", "在浅色或复杂壁纸上保持歌词清晰可读", DeskLyric.stroke) { DeskLyric.stroke = it; DeskLyric.save() } }
+    item { Group("WINDOW") }
+    item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
     item {
         SetLine("悬浮窗位置", if (DeskLyric.x >= 0) "当前坐标：${DeskLyric.x}, ${DeskLyric.y}（点击立即水平居中回正）" else "当前为默认底部居中位置") {
             Box(Modifier.press { DeskLyric.resetPos() }.nbf(1.dp, p.k).padding(horizontal = 12.dp, vertical = 6.dp)) { T("一键回正", 12, p.k, 700) }

@@ -220,7 +220,24 @@ object PluginExtV4 {
     fun overlays(): List<OverlaySpec> = Plugins.enabled.flatMap { overlaysOf(it) }
     fun deskLyricOverlays(): List<OverlaySpec> = overlays().filter { it.surface == "desklyric" }
     fun standaloneOverlays(): List<OverlaySpec> = overlays().filter { it.surface.isEmpty() }
-    fun settings(section: String): List<SettingSpec> = Plugins.enabled.flatMap { settingsOf(it) }.filter { it.section == section.lowercase() }
+    fun settings(section: String): List<SettingSpec> {
+        val styles = deskLyricOverlays()
+        val selected = styles.firstOrNull { it.fullKey == DeskLyric.styleKey }?.pid.orEmpty()
+        return settingsOnPage(section, Plugins.enabled.flatMap { settingsOf(it) }, styles.mapTo(HashSet()) { it.pid }, selected)
+    }
+
+    /**
+     * 设置项显示在哪个设置页（#26）。桌面歌词样式的设置写 `desklyric`；
+     * 这个分区出现前插件只能写 `lyric`，所以提供了桌面歌词样式的插件写在 `lyric` 的设置也归到桌面歌词子页。
+     * 桌面歌词子页只显示当前选中样式所属插件的设置；没有提供样式的插件写在 `desklyric` 的设置照常显示。
+     */
+    fun settingsOnPage(section: String, all: List<SettingSpec>, stylePids: Set<String>, selectedPid: String): List<SettingSpec> {
+        val sec = section.lowercase()
+        return all.filter { s ->
+            val page = if (s.section == "lyric" && s.pid in stylePids) "desklyric" else s.section
+            page == sec && (sec != "desklyric" || s.pid !in stylePids || s.pid == selectedPid)
+        }
+    }
     fun trayItems(): List<TraySpec> = Plugins.enabled.flatMap { trayOf(it) }
     fun commands(): List<CommandSpec> = Plugins.enabled.flatMap { commandsOf(it) }
     fun slots(slot: String): List<SlotSpec> = Plugins.enabled.flatMap { slotsOf(it) }.filter { it.slot == slot.lowercase() }
