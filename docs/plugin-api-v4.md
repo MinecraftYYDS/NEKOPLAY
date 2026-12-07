@@ -283,6 +283,7 @@ sweep: { line: 12, fill: { gradient: 'vertical', colors: ['#7CFFB2', '#2BD47D'] 
 | 新类型 `color` | 存 `#RRGGBBAA` 颜色字符串，本体校验，插件读到的永远是合法值 |
 | 新类型 `colors` | `count: 2–6`，存颜色字符串数组 |
 | 新类型 `text` | `maxLength` 默认 200，上限 200 |
+| `action` 的按钮 | 设置页把 `action` 显示成标题加一个行内按钮（以前是带箭头的整行，看起来像会进下一级）。`button` 写按钮文字（最多 12 个字）；不写时 `overlay.toggle:<id>` 按浮窗真实状态显示「显示 / 隐藏」，浮窗打开时按钮实心，用户关窗或从托盘、快捷键打开后都会同步；`overlay.show` / `overlay.hide` 显示「显示」/「隐藏」，其它动作显示「执行」。用 `settings.button` 探测 |
 | `when` | `{ key: value, ... }`，所有键都等于给定值时才显示，用于「选了自定义配色才显示颜色设置」这类条件；与现有 `visibleWhen` 表达式可以同时写，两者都满足才显示 |
 
 | 分区 `desklyric` | 设置 → 歌词 → 桌面歌词设置子页（打开桌面歌词后才有入口）。提供了 `desklyric` 样式的插件，设置项只在选中它的样式时显示；写在 `lyric` 的设置也归到这一页（这个分区出现前的写法，新旧本体都能用）。没有提供样式的插件写在 `desklyric` 的设置照常显示。用 `settings.desklyric` 探测 |
@@ -331,6 +332,7 @@ data class OverlayTreeState(
 | `settings.when` | 5.7 的 `when` 和 `select` 的 `{ value, label }` |
 | `settings.color` | 5.7 的 `color`、`colors` |
 | `settings.text` | 5.7 的 `text` |
+| `settings.button` | 5.7 的 `action` 行内按钮和 `button` |
 | `settings.desklyric` | 5.7 的 `desklyric` 分区 |
 
 ### 5.10 示例：类 QQ 双行交错歌词

@@ -29,7 +29,7 @@ class SettingsPagePropertyTest {
     @Test fun everySettingLandsOnExactlyTheRightPage() = runBlocking<Unit> {
         checkAll(3000, Arb.list(spec, 0..12), Arb.set(Arb.element(pids), 0..4), Arb.element(pids + "")) { all, styled, selected0 ->
             val selected = if (selected0 in styled) selected0 else ""
-            val pages = sections.associateWith { PluginExtV4.settingsOnPage(it, all, styled, selected) }
+            val pages = sections.associateWith { cc.catsuki.nekoplay.PluginView.settingsOnPage(it, all, styled, selected) }
             val at = "styled=$styled selected=$selected all=$all"
             for (s in all) {
                 val on = pages.filterValues { s in it }.keys
@@ -42,7 +42,7 @@ class SettingsPagePropertyTest {
             }
             assertTrue(pages.getValue("lyric").none { it.pid in styled }, "提供桌面歌词样式的插件设置留在了歌词页\n$at")
             // 大小写不影响
-            assertEquals(pages.getValue("desklyric"), PluginExtV4.settingsOnPage("DeskLyric", all, styled, selected))
+            assertEquals(pages.getValue("desklyric"), cc.catsuki.nekoplay.PluginView.settingsOnPage("DeskLyric", all, styled, selected))
         }
     }
 }

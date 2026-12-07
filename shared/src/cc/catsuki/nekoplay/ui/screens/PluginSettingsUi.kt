@@ -102,7 +102,17 @@ private fun defaultKey(list: List<PluginExtV4.SettingSpec>, key: String): String
                 }
             }
         }
-        "action" -> NavRow(spec.title, spec.desc, null) { dispatchPluginExtAction(pid, spec.action.ifEmpty { spec.key }, nav) }
+        // 直接执行的动作用行内按钮，不再用带箭头的整行（看起来像会进下一级）；开关浮窗的按钮读真实状态（plugins#5）
+        "action" -> {
+            val act = spec.action.ifEmpty { spec.key }
+            val (label, on) = PluginView.actionButton(act, spec.button) { id -> PluginExtV4.overlayVisible(pid, id) }
+            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).bottomLine().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { T(tr(spec.title), 16); if (spec.desc.isNotEmpty()) T(tr(spec.desc), 13, p.s, lh = 1.4f, lines = 3) }
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.press { dispatchPluginExtAction(pid, act, nav) }.then(if (on) Modifier.background(p.k) else Modifier.nbf(1.dp, p.k))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)) { T(tr(label), 13, if (on) p.tagFg else p.k, 700) }
+            }
+        }
     }
 }
 

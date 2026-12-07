@@ -44,6 +44,38 @@ object PluginView {
      * 把 v4 首版的 lyricLine 节点展开成等价的 text 节点（5.3 对照表）。
      * 返回 null 表示该槽位没有文字（宿主留一点高度占位）。
      */
+    /**
+     * 设置项显示在哪个设置页（#26）。桌面歌词样式的设置写 `desklyric`；
+     * 这个分区出现前插件只能写 `lyric`，所以提供了桌面歌词样式的插件写在 `lyric` 的设置也归到桌面歌词子页。
+     * 桌面歌词子页只显示当前选中样式所属插件的设置；没有提供样式的插件写在 `desklyric` 的设置照常显示。
+     */
+    fun settingsOnPage(section: String, all: List<PluginExtV4.SettingSpec>, stylePids: Set<String>, selectedPid: String): List<PluginExtV4.SettingSpec> {
+        val sec = section.lowercase()
+        return all.filter { s ->
+            val page = if (s.section == "lyric" && s.pid in stylePids) "desklyric" else s.section
+            page == sec && (sec != "desklyric" || s.pid !in stylePids || s.pid == selectedPid)
+        }
+    }
+
+    /**
+     * 设置页 action 项按钮上的字（plugins#5）：插件写了 button 就用它；
+     * overlay.toggle / show / hide 按浮窗真实状态显示「显示」或「隐藏」；其它动作是「执行」。
+     * 返回 第一个是文字，第二个表示是否处于「已打开」状态（按钮实心）。
+     */
+    fun actionButton(action: String, button: String, visible: (String) -> Boolean): Pair<String, Boolean> {
+        val parts = action.trim().split(':', limit = 2)
+        val id = parts.getOrNull(1)?.trim().orEmpty()
+        val toggle = parts[0].trim().lowercase() == "overlay.toggle" && id.isNotEmpty()
+        val on = toggle && visible(id)
+        if (button.isNotBlank()) return button.trim() to on
+        return when {
+            toggle -> (if (on) "隐藏" else "显示") to on
+            parts[0].trim().lowercase() == "overlay.show" && id.isNotEmpty() -> "显示" to false
+            parts[0].trim().lowercase() == "overlay.hide" && id.isNotEmpty() -> "隐藏" to false
+            else -> "执行" to false
+        }
+    }
+
     /** 节点树里有没有需要逐帧走的东西：扫色、实时值、lyricLine（自带扫色）。没有时不开逐帧时钟 */
     fun usesClock(node: JSONObject, depth: Int = 0): Boolean {
         if (depth > 16) return false

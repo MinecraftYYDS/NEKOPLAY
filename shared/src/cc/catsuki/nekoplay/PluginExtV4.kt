@@ -41,7 +41,7 @@ object PluginExtV4 {
         val title: String, val desc: String, val defaultRaw: String?,
         val min: Float = 0f, val max: Float = 100f, val step: Float = 1f,
         val options: List<PluginView.Opt> = emptyList(), val action: String = "", val visibleWhen: String = "",
-        val whenCond: JSONObject? = null, val count: Int = 5, val maxLength: Int = 200,
+        val whenCond: JSONObject? = null, val count: Int = 5, val maxLength: Int = 200, val button: String = "",
     )
 
     data class TraySpec(val pid: String, val id: String, val title: String, val action: String, val visibleWhen: String = "")
@@ -122,6 +122,13 @@ object PluginExtV4 {
         return null
     }
 
+    /** 浮窗此刻是否显示（读真实状态，用户关窗、托盘或快捷键打开后都同步）；desklyric 样式看共用窗口 */
+    fun overlayVisible(pid: String, id: String): Boolean {
+        overlayRev
+        deskSurface?.takeIf { isDeskSurface(pid, id) }?.let { return it.state("$pid:$id").optBoolean("visible") }
+        return overlayPrefs.getBoolean("${pid}:${id}_vis", false)
+    }
+
     internal fun handleOverlayOp(pid: String, op: String, id: String, arg: Any?): String? {
         if (id.isEmpty()) return null
         deskSurface?.takeIf { isDeskSurface(pid, id) }?.let { return deskOp(it, "$pid:$id", op, arg) }
@@ -171,7 +178,7 @@ object PluginExtV4 {
             lo, hi,
             o.optDouble("step", 1.0).toFloat().coerceAtLeast(0.01f), PluginView.parseOptions(o.optJSONArray("options")),
             o.optString("action"), o.optString("visibleWhen"), o.optJSONObject("when"),
-            o.optInt("count", 5).coerceIn(2, 6), o.optInt("maxLength", 200).coerceIn(1, 200),
+            o.optInt("count", 5).coerceIn(2, 6), o.optInt("maxLength", 200).coerceIn(1, 200), o.optString("button").trim().take(12),
         )
     }
 
@@ -223,21 +230,9 @@ object PluginExtV4 {
     fun settings(section: String): List<SettingSpec> {
         val styles = deskLyricOverlays()
         val selected = styles.firstOrNull { it.fullKey == DeskLyric.styleKey }?.pid.orEmpty()
-        return settingsOnPage(section, Plugins.enabled.flatMap { settingsOf(it) }, styles.mapTo(HashSet()) { it.pid }, selected)
+        return PluginView.settingsOnPage(section, Plugins.enabled.flatMap { settingsOf(it) }, styles.mapTo(HashSet()) { it.pid }, selected)
     }
 
-    /**
-     * 设置项显示在哪个设置页（#26）。桌面歌词样式的设置写 `desklyric`；
-     * 这个分区出现前插件只能写 `lyric`，所以提供了桌面歌词样式的插件写在 `lyric` 的设置也归到桌面歌词子页。
-     * 桌面歌词子页只显示当前选中样式所属插件的设置；没有提供样式的插件写在 `desklyric` 的设置照常显示。
-     */
-    fun settingsOnPage(section: String, all: List<SettingSpec>, stylePids: Set<String>, selectedPid: String): List<SettingSpec> {
-        val sec = section.lowercase()
-        return all.filter { s ->
-            val page = if (s.section == "lyric" && s.pid in stylePids) "desklyric" else s.section
-            page == sec && (sec != "desklyric" || s.pid !in stylePids || s.pid == selectedPid)
-        }
-    }
     fun trayItems(): List<TraySpec> = Plugins.enabled.flatMap { trayOf(it) }
     fun commands(): List<CommandSpec> = Plugins.enabled.flatMap { commandsOf(it) }
     fun slots(slot: String): List<SlotSpec> = Plugins.enabled.flatMap { slotsOf(it) }.filter { it.slot == slot.lowercase() }
