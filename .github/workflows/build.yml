@@ -32,15 +32,37 @@ on:
         default: true
   push:
     tags: ["v*"]
+    # main 有代码更新就自动打 nightly（只改文档、测试资料不打）
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
 permissions:
   contents: write
+# 连续推送时只打最新的一次；正式版标签各自独立
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'nightly' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
       desktop_os: ${{ steps.calc.outputs.desktop_os }}
       has_desktop: ${{ steps.calc.outputs.has_desktop }}
+      nightly: ${{ steps.nightly.outputs.tag }}
     steps:
+      # 推到 main 时自动定 nightly 版本号：v<Version.kt>-nightly.<北京时间日期>.<当天第几个>
+      - uses: actions/checkout@v5
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+      - id: nightly
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          base=$(sed -n 's/.*APP_VERSION = "\([^"]*\)".*/\1/p' shared/src/cc/catsuki/nekoplay/Version.kt)
+          day=$(TZ=Asia/Shanghai date +%Y%m%d)
+          prefix="v$base-nightly.$day."
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$prefix" --jq '[.[].ref | sub(".*\\."; "") | tonumber] | max // 0')
+          tag="$prefix$((n + 1))"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "nightly：$tag"
       - id: calc
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -222,9 +244,10 @@ jobs:
     uses: ./.github/workflows/ios.yml
 
   # 推 v 开头的标签或手动勾选发布时：把所有已成功构建的平台产物放进同一个 GitHub Release（不因单个平台失败/取消而整包跳过）
+  # 推到 main 的自动 nightly 也走这里（预发布）
   release:
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || inputs.release) && (needs.android.result == 'success' || needs.desktop.result == 'success' || needs.ios.result == 'success')
-    needs: [android, ios, desktop]
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || inputs.release || needs.plan.outputs.nightly != '') && (needs.android.result == 'success' || needs.desktop.result == 'success' || needs.ios.result == 'success')
+    needs: [plan, android, ios, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -232,13 +255,18 @@ jobs:
         id: ver
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          NIGHTLY: ${{ needs.plan.outputs.nightly }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"
+          elif [[ -n "$NIGHTLY" ]]; then v="${NIGHTLY#v}"
           elif [[ -n "$INPUT_TAG" ]]; then v="${INPUT_TAG#v}"
           else v=$(sed -n 's/.*APP_VERSION = "\([^"]*\)".*/\1/p' shared/src/cc/catsuki/nekoplay/Version.kt); fi
           echo "v=$v" >> "$GITHUB_OUTPUT"
-          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
+          # 正式版取对应版本的说明；nightly 取「未发布」一节，并附上这次构建的提交
+          if [[ "$v" == *-nightly.* ]]; then sec="未发布"; else sec="$v"; fi
+          awk -v v="$sec" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "见 CHANGELOG.md" > notes.md
+          if [[ "$v" == *-nightly.* ]]; then printf '\n测试版，构建自 %s。\n' "$(git log -1 --format='%h %s' "$GITHUB_SHA")" >> notes.md; fi
           cat notes.md
       - uses: actions/download-artifact@v4
         # 只收 NEKOPLAY-* 安装包；商店版 MSIX（store-msix）不进 GitHub Release，单独手动上传到 Partner Center
