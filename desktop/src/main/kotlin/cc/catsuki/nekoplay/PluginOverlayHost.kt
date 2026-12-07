@@ -1,8 +1,6 @@
 package cc.catsuki.nekoplay
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.*
@@ -11,17 +9,13 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
-import java.awt.Cursor
 import java.awt.GraphicsEnvironment
 import java.awt.MouseInfo
 import java.awt.Point
@@ -204,7 +198,9 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
             val hDp = ws.size.height.value.toInt().coerceAtLeast(minH)
             val hitMod = if (isWindowsHost && !DeskLyric.locked && hover) Modifier.background(overlayHitTint) else Modifier
             val body: @Composable () -> Unit = {
+                val resizer = remember(minW, minH) { WindowResizer(window, ws, minW, minH) }
                 Box(Modifier.fillMaxSize().then(hitMod)
+                    .overlayResize(!DeskLyric.locked && (pluginSpec == null || pluginSpec.resizable), isWindowsHost, resizer::start, resizer::drag, resizer::end)
                     .onPointerEvent(PointerEventType.Enter) { hover = true }
                     .onPointerEvent(PointerEventType.Exit) { hover = false }) {
                     if (pluginSpec == null) {
@@ -233,9 +229,6 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
                                 }
                             }
                         }
-                    }
-                    if (!DeskLyric.locked && hover && (pluginSpec == null || pluginSpec.resizable)) {
-                        OverlayResizeHandles(window, minW, minH, ws)
                     }
                 }
             }
@@ -307,7 +300,9 @@ private fun ApplicationScope.StandaloneOverlayWindow(appIcon: androidx.compose.u
             val treeState = rememberOverlayTreeState(spec, wDp, hDp)
             val hitMod = if (isWindowsHost && !st.locked && hovered) Modifier.background(overlayHitTint) else Modifier
             val content: @Composable () -> Unit = {
+                val resizer = remember(spec.minWidth, spec.minHeight) { WindowResizer(window, ws, spec.minWidth, spec.minHeight) }
                 Box(Modifier.fillMaxSize().then(hitMod)
+                    .overlayResize(spec.resizable && !st.locked, isWindowsHost, resizer::start, resizer::drag, resizer::end)
                     .onPointerEvent(PointerEventType.Enter) { hovered = true }
                     .onPointerEvent(PointerEventType.Exit) { hovered = false }) {
                     if (!treeState.fallback && treeState.tree != null) {
@@ -315,7 +310,6 @@ private fun ApplicationScope.StandaloneOverlayWindow(appIcon: androidx.compose.u
                             dispatchPluginExtAction(spec.pid, act, Keys.nav, spec.id)
                         }
                     }
-                    if (spec.resizable && !st.locked && hovered) OverlayResizeHandles(window, spec.minWidth, spec.minHeight, ws)
                 }
             }
             if (st.locked) content() else WindowDraggableArea { content() }
@@ -323,43 +317,30 @@ private fun ApplicationScope.StandaloneOverlayWindow(appIcon: androidx.compose.u
     }
 }
 
-@Composable
-private fun BoxScope.OverlayResizeHandles(
-    window: AwtWindow, minWidth: Int, minHeight: Int, ws: androidx.compose.ui.window.WindowState,
-) {
-    val edge = 6.dp; val corner = 12.dp
-    @Composable
-    fun Handle(dx: Int, dy: Int, cursor: Int, mod: Modifier) {
-        Box(mod.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(cursor))).pointerInput(dx, dy, minWidth, minHeight) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                val startPt = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
-                val sx = window.x; val sy = window.y; val sw = window.width; val sh = window.height
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    if (ev.changes.none { it.pressed }) break
-                    val pt = MouseInfo.getPointerInfo()?.location ?: continue
-                    val mx = pt.x - startPt.x; val my = pt.y - startPt.y
-                    var nx = sx; var ny = sy; var nw = sw; var nh = sh
-                    if (dx < 0) { nw = (sw - mx).coerceAtLeast(minWidth); nx = sx + (sw - nw) }
-                    if (dx > 0) { nw = (sw + mx).coerceAtLeast(minWidth) }
-                    if (dy < 0) { nh = (sh - my).coerceAtLeast(minHeight); ny = sy + (sh - nh) }
-                    if (dy > 0) { nh = (sh + my).coerceAtLeast(minHeight) }
-                    val scr = screenBoundsAt(Point(nx + nw / 2, ny + nh / 2))
-                    val safe = visibleOverlayBounds(Rectangle(nx, ny, nw, nh), scr, snap = true)
-                    ws.position = WindowPosition(safe.x.dp, safe.y.dp)
-                    ws.size = DpSize(safe.width.dp, safe.height.dp)
-                    window.setBounds(safe.x, safe.y, safe.width, safe.height)
-                }
-            }
-        })
+/** 缩放手势落到窗口上：按下时记下鼠标和窗口位置，之后按屏幕坐标算新边界（左 / 上边缩放时窗口跟着移，不能用窗口内坐标） */
+private class WindowResizer(private val window: AwtWindow, private val ws: androidx.compose.ui.window.WindowState, private val minWidth: Int, private val minHeight: Int) {
+    private var zone: ResizeZone? = null
+    private var startPt: Point? = null
+    private var start = Rectangle()
+
+    fun start(z: ResizeZone) { zone = z; startPt = MouseInfo.getPointerInfo()?.location; start = window.bounds }
+    fun end() { zone = null; startPt = null }
+
+    fun drag() {
+        val z = zone ?: return
+        val sp = startPt ?: return
+        val pt = MouseInfo.getPointerInfo()?.location ?: return
+        val mx = pt.x - sp.x; val my = pt.y - sp.y
+        val sx = start.x; val sy = start.y; val sw = start.width; val sh = start.height
+        var nx = sx; var ny = sy; var nw = sw; var nh = sh
+        if (z.dx < 0) { nw = (sw - mx).coerceAtLeast(minWidth); nx = sx + (sw - nw) }
+        if (z.dx > 0) { nw = (sw + mx).coerceAtLeast(minWidth) }
+        if (z.dy < 0) { nh = (sh - my).coerceAtLeast(minHeight); ny = sy + (sh - nh) }
+        if (z.dy > 0) { nh = (sh + my).coerceAtLeast(minHeight) }
+        val scr = screenBoundsAt(Point(nx + nw / 2, ny + nh / 2))
+        val safe = visibleOverlayBounds(Rectangle(nx, ny, nw, nh), scr, snap = true)
+        ws.position = WindowPosition(safe.x.dp, safe.y.dp)
+        ws.size = DpSize(safe.width.dp, safe.height.dp)
+        window.setBounds(safe.x, safe.y, safe.width, safe.height)
     }
-    Handle(-1, 0, Cursor.W_RESIZE_CURSOR, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(edge))
-    Handle(1, 0, Cursor.E_RESIZE_CURSOR, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(edge))
-    Handle(0, -1, Cursor.N_RESIZE_CURSOR, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(edge))
-    Handle(0, 1, Cursor.S_RESIZE_CURSOR, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(edge))
-    Handle(-1, -1, Cursor.NW_RESIZE_CURSOR, Modifier.align(Alignment.TopStart).size(corner))
-    Handle(1, -1, Cursor.NE_RESIZE_CURSOR, Modifier.align(Alignment.TopEnd).size(corner))
-    Handle(-1, 1, Cursor.SW_RESIZE_CURSOR, Modifier.align(Alignment.BottomStart).size(corner))
-    Handle(1, 1, Cursor.SE_RESIZE_CURSOR, Modifier.align(Alignment.BottomEnd).size(corner))
 }
