@@ -1,0 +1,137 @@
+package cc.catsuki.nekoplay
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/*
+ * 听歌识曲页（#40）的三个动件。都只在绘制阶段读 [frame] 和 [ListenMeter]，录音时每帧重画、不重组。
+ * [env] 是录音的包络：开始时 0→1、停止时 1→0，声波、扩散框、描边都乘上它，起落是连贯的。
+ */
+
+/** 麦克风按钮：底色过渡，录音时外圈两道随音量起伏的扩散框，外框按已录秒数描一圈 */
+@Composable internal fun MicButton(listening: Boolean, meter: ListenMeter, frame: State<Long>, env: State<Float>, btn: Dp = 132.dp, onClick: () -> Unit) {
+    val p = c
+    val fill by animateColorAsState(if (listening) p.p else Color.Transparent, Motion.standard(), label = "micFill")
+    val ink by animateColorAsState(if (listening) Color.White else p.k, Motion.standard(), label = "micInk")
+    val total = AudioMatch.ATTEMPTS.last().toFloat()
+    // 外圈留给扩散框
+    Box(Modifier.size(btn * 1.5f).drawBehind {
+        val e = env.value; if (e <= 0.001f || AnimStyle.off) return@drawBehind
+        val now = frame.value
+        val side = btn.toPx(); val lv = meter.shaped(0)
+        for (k in 0..1) {
+            val t = ((now % 1800L) / 1800f + k * .5f) % 1f
+            val grow = side * (1f + (.2f + .14f * lv) * t)
+            val a = (1f - t) * (1f - t) * .5f * e
+            drawRect(p.p.copy(alpha = a), Offset((this.size.width - grow) / 2, (this.size.height - grow) / 2), Size(grow, grow), style = Stroke(1.5.dp.toPx()))
+        }
+    }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(btn).press(.96f, true, onClick = onClick).background(fill).nbf(1.dp, p.k).drawWithContent {
+            drawContent()
+            val e = env.value; if (e <= 0.001f) return@drawWithContent
+            val f = (meter.smoothSeconds(frame.value) / total).coerceIn(0f, 1f)
+            if (f > 0f) drawPerimeter(f, lerp(p.p, Color.White, .55f).copy(alpha = e), 4.dp.toPx())
+        }, contentAlignment = Alignment.Center) {
+            Box(Modifier.graphicsLayer {
+                frame.value
+                val s = 1f + .1f * meter.shaped(0) * env.value
+                scaleX = s; scaleY = s
+            }) { NIcon(NIcons.mic, 52.dp, ink) }
+        }
+    }
+}
+
+/** 从顶边中点起顺时针描外框的 [f]（0..1） */
+private fun DrawScope.drawPerimeter(f: Float, color: Color, w: Float) {
+    val i = w / 2; val r = size.width - i; val b = size.height - i; val cx = size.width / 2
+    val path = Path().apply { moveTo(cx, i); lineTo(r, i); lineTo(r, b); lineTo(i, b); lineTo(i, i); lineTo(cx, i) }
+    val m = PathMeasure().apply { setPath(path, false) }
+    val seg = Path(); m.getSegment(0f, m.length * f, seg, true)
+    drawPath(seg, color, style = Stroke(w, cap = StrokeCap.Square))
+}
+
+/** 声波：上下对称的细条，新的从右边进来、按帧平滑左移；两端淡出 */
+@Composable internal fun ListenWave(meter: ListenMeter, frame: State<Long>, env: State<Float>, modifier: Modifier = Modifier) {
+    val p = c
+    Canvas(modifier) {
+        val e = env.value
+        val ph = if (e > 0.001f) meter.phase(frame.value) else 1f
+        val bw = 3.dp.toPx(); val step = bw + 3.dp.toPx(); val minH = 2.dp.toPx(); val maxH = size.height
+        val color = lerp(p.k.copy(alpha = .2f), p.p, e)
+        val n = (size.width / step).toInt() + 2
+        for (i in 0 until n) {
+            // 和左右邻居平均一下，起伏更圆润
+            val v = meter.shaped(i) * .6f + (meter.shaped(i - 1) + meter.shaped(i + 1)) * .2f
+            val h = minH + (maxH - minH) * v * e
+            val x = size.width - (i + ph) * step - bw
+            if (x < -bw) break
+            val t = (x / size.width).coerceIn(0f, 1f)
+            val fade = smooth(t / .3f) * smooth((1f - t) / .06f)
+            drawRect(color.copy(alpha = color.alpha * fade), Offset(x, (size.height - h) / 2), Size(bw, h))
+        }
+    }
+}
+
+/** 进度轨道：3、6、9、12、15 秒五个识别节点，到点亮起，请求中的节点有呼吸光圈 */
+@Composable internal fun CheckpointTrack(meter: ListenMeter, frame: State<Long>, env: State<Float>, modifier: Modifier = Modifier) {
+    val p = c
+    val total = AudioMatch.ATTEMPTS.last().toFloat()
+    Column(modifier) {
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val now = frame.value; val e = env.value
+            val node = 8.dp.toPx(); val inset = node
+            val w = size.width - inset * 2; val cy = size.height / 2
+            fun xAt(sec: Float) = inset + w * (sec / total)
+            drawRect(p.l2, Offset(inset, cy - .5.dp.toPx()), Size(w, 1.dp.toPx()))
+            val f = (meter.smoothSeconds(now) / total).coerceIn(0f, 1f)
+            if (f > 0f) drawRect(lerp(p.k.copy(alpha = .45f), p.p, e), Offset(inset, cy - 1.dp.toPx()), Size(w * f, 2.dp.toPx()))
+            AudioMatch.ATTEMPTS.forEachIndexed { i, sec ->
+                val x = xAt(sec.toFloat()); val s = meter.attemptState(i)
+                val sz = if (s == AttemptState.Hit) node * 1.5f else node
+                val tl = Offset(x - sz / 2, cy - sz / 2)
+                when (s) {
+                    null -> { drawRect(p.page, tl, Size(sz, sz)); drawRect(p.l3, tl, Size(sz, sz), style = Stroke(1.dp.toPx())) }
+                    AttemptState.Sent -> {
+                        drawRect(p.p, tl, Size(sz, sz))
+                        if (!AnimStyle.off) {
+                            val t = (now % 1200L) / 1200f; val g = sz * (1f + 1.2f * t)
+                            drawRect(p.p.copy(alpha = (1f - t) * .6f), Offset(x - g / 2, cy - g / 2), Size(g, g), style = Stroke(1.dp.toPx()))
+                        }
+                    }
+                    AttemptState.Hit -> drawRect(p.p, tl, Size(sz, sz))
+                    AttemptState.Missed -> drawRect(p.k.copy(alpha = .55f), tl, Size(sz, sz))
+                    AttemptState.Failed -> { drawRect(p.page, tl, Size(sz, sz)); drawRect(p.bad, tl, Size(sz, sz), style = Stroke(1.5.dp.toPx())) }
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().height(16.dp)) {
+            val inset = 8.dp; val w = maxWidth - inset * 2
+            AudioMatch.ATTEMPTS.forEach { sec ->
+                Box(Modifier.offset(x = inset + w * (sec / total) - 12.dp).width(24.dp), contentAlignment = Alignment.Center) {
+                    T("${sec}s", 10, p.s, mono = true)
+                }
+            }
+        }
+    }
+}
+
+private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }

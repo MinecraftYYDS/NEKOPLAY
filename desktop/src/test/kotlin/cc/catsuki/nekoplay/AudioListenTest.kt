@@ -99,6 +99,25 @@ class AudioListenTest {
         assertIs<ListenResult.Found>(later)
     }
 
+    @Test fun everyAttemptReportsSentThenExactlyOneOutcome() = runBlocking<Unit> {
+        checkAll(60, Arb.int(0..4), Arb.int(1..6)) { failAt, hitAt ->
+            val log = Collections.synchronizedList(ArrayList<Pair<Int, AttemptState>>())
+            val r = AudioListen.run(FakeMic(null), onAttempt = { n, s -> log += n to s }, matcher = { _, _, t ->
+                if (t == failAt) throw SourceError("坏了") else if (t == hitAt) listOf(hit("$t")) else emptyList()
+            })
+            val by = log.groupBy({ it.first }, { it.second })
+            assertTrue(by.isNotEmpty())
+            for ((n, states) in by) {
+                assertEquals(AttemptState.Sent, states.first(), "第 $n 次：$states")
+                // 命中之后录音停了，还在路上的请求被取消，不报结束
+                assertTrue(states.size in 1..2, "第 $n 次：$states")
+                val end = states.getOrNull(1) ?: continue
+                assertEquals(when (n) { failAt -> AttemptState.Failed; hitAt -> AttemptState.Hit; else -> AttemptState.Missed }, end, "第 $n 次")
+            }
+            assertEquals(r is ListenResult.Found, by.values.any { AttemptState.Hit in it })
+        }
+    }
+
     @Test fun stoppingClosesTheMicrophone() = runBlocking<Unit> {
         val mic = FakeMic(null, pace = 5)
         val started = CompletableDeferred<Unit>()

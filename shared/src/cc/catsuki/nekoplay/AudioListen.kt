@@ -18,6 +18,9 @@ internal sealed interface ListenResult {
     data class Failed(val message: String) : ListenResult
 }
 
+/** 一次识别请求的进展：发出、没命中、命中、出错 */
+internal enum class AttemptState { Sent, Missed, Hit, Failed }
+
 internal object AudioListen {
     /** 录音提前结束时，至少要有这么多秒才再试最后一次 */
     private const val MIN_TAIL = 2.0
@@ -27,10 +30,12 @@ internal object AudioListen {
      * 任何一次命中就停止录音并返回；全部没命中是 NotFound，每次请求都出错才是 Failed。
      * 录音提前结束（stream 读不到了）时用已有的部分再试一次。结束、出错、被取消都会关掉 [stream]。
      * [onTick]：已录秒数、这一小段的音量（0..1），在录音线程上调用。
+     * [onAttempt]：第几次请求（从 1 开始）和它的进展，在后台线程上调用；被取消的请求不报结束。
      */
     suspend fun run(
         stream: MicStream,
         onTick: (seconds: Float, level: Float) -> Unit = { _, _ -> },
+        onAttempt: (n: Int, state: AttemptState) -> Unit = { _, _ -> },
         matcher: suspend (AudioPrint.Print, String, Int) -> List<AudioMatch.Hit> = AudioMatch::match,
     ): ListenResult = coroutineScope {
         val rate = stream.sampleRate
@@ -44,13 +49,18 @@ internal object AudioListen {
         var n = 0; var next = 0
         fun attempt(len: Int) {
             val snap = buf.copyOf(len); val times = jobs.size + 1
+            onAttempt(times, AttemptState.Sent)
             jobs += async(Dispatchers.Default) {
                 try {
-                    val p = AudioPrint.of(snap, rate) ?: return@async null
+                    val p = AudioPrint.of(snap, rate) ?: return@async null.also { onAttempt(times, AttemptState.Missed) }
                     val h = matcher(p, session, times)
+                    onAttempt(times, if (h.isNotEmpty()) AttemptState.Hit else AttemptState.Missed)
                     if (h.isNotEmpty()) found.complete(h)
                     null
-                } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e::class.simpleName ?: "识曲失败" }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    onAttempt(times, AttemptState.Failed)
+                    e.message ?: e::class.simpleName ?: "识曲失败"
+                }
             }
         }
         try {
