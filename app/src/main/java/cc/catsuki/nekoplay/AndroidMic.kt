@@ -36,19 +36,9 @@ class AndroidMic(private val ctx: Context) : Mic {
             if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); continue }
             rec.startRecording()
             if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) { rec.release(); throw SourceError("麦克风被别的应用占用") }
-            return RecStream(rec, rate)
+            return Pcm16Stream(rec, rate)
         }
         throw SourceError("麦克风打不开")
     }
 
-    private class RecStream(private val rec: AudioRecord, override val sampleRate: Int) : MicStream {
-        private var shorts = ShortArray(0)
-        override fun read(out: FloatArray): Int {
-            if (shorts.size < out.size) shorts = ShortArray(out.size)
-            val n = rec.read(shorts, 0, out.size)
-            for (i in 0 until n) out[i] = shorts[i] / 32768f
-            return n
-        }
-        override fun close() { runCatching { rec.stop() }; rec.release() }
-    }
 }

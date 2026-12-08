@@ -13,18 +13,21 @@ internal class ListenMeter(val size: Int = 96) {
     private val attempts = IntArray(AudioMatch.ATTEMPTS.size) { -1 }
     @Volatile var ticks = 0; private set
     @Volatile var seconds = 0f; private set
+    /** 这次录到的最大音量；内录时一直是 0 说明正在放的应用不让录（#42） */
+    @Volatile var loudest = 0f; private set
 
     // 以下只在界面线程用
     private var seenTicks = -1
     private var seenAt = 0L
 
     fun reset() {
-        ring.fill(0f); attempts.fill(-1); seconds = 0f; ticks = 0; seenTicks = -1
+        ring.fill(0f); attempts.fill(-1); seconds = 0f; loudest = 0f; ticks = 0; seenTicks = -1
     }
 
     /** AudioListen 的 onTick */
     fun tick(sec: Float, level: Float) {
-        ring[ticks % size] = if (level.isNaN()) 0f else level.coerceIn(0f, 1f); seconds = sec; ticks++
+        val v = if (level.isNaN()) 0f else level.coerceIn(0f, 1f)
+        ring[ticks % size] = v; seconds = sec; loudest = maxOf(loudest, v); ticks++
     }
 
     /** AudioListen 的 onAttempt */
@@ -63,7 +66,12 @@ internal class ListenMeter(val size: Int = 96) {
     fun smoothSeconds(nowMs: Long): Float =
         if (ticks == 0) 0f else (seconds + phase(nowMs) * tickMs / 1000f).coerceAtMost(AudioMatch.ATTEMPTS.last().toFloat())
 
+    /** 录了至少 1 秒、全程几乎没声音 */
+    val silent: Boolean get() = seconds >= 1f && loudest < SILENT
+
     companion object {
+        /** 低于这个音量算没声音（16 位采样的 1~2 个量化级） */
+        const val SILENT = 1e-4f
         private val LOG_MAX = ln(41f)
         /** 峰值看最近这么多格（2 秒） */
         const val PEAK_TICKS = 40

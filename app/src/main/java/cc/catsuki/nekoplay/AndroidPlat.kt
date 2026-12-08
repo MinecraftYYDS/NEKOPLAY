@@ -150,6 +150,9 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     override val audio: Audio get() = exoAudio
     override val tap: AudioTap get() = exoAudio.tap
     override val mic: Mic by lazy { AndroidMic(ctx) }
+    /** #42 内录：安卓 10+ 才有 AudioPlaybackCapture */
+    override val deviceAudio: DeviceAudio? by lazy { if (android.os.Build.VERSION.SDK_INT >= 29) AndroidDeviceAudio(ctx) else null }
+    override val floatRecognize: FloatRecognize by lazy { AndroidFloat(ctx) }
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

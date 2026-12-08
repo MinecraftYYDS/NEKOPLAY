@@ -165,6 +165,27 @@ interface PlatImpl {
     val tap: AudioTap? get() = null
     /** 麦克风（听歌识曲用）；平台不支持时为 null */
     val mic: Mic? get() = null
+    /** 本机正在播放的声音（#42 内录识曲）；平台不支持时为 null */
+    val deviceAudio: DeviceAudio? get() = null
+    /** 浮窗识曲（#42）；平台不支持时为 null */
+    val floatRecognize: FloatRecognize? get() = null
+}
+
+/** 录本机正在播放的声音（#42）：别的应用放的媒体声音，不含麦克风 */
+interface DeviceAudio {
+    /** 授权：(已就绪, 去授权)；去授权会依次要录音权限和系统的「开始录制」确认 */
+    @Composable fun permission(): Pair<Boolean, () -> Unit>
+    /** 开始录；没授权或授权已失效时抛 SourceError */
+    fun open(): MicStream
+    /** 识曲页不再需要了：浮窗也没开着的话收回系统录制授权（状态栏的录制标记随之消失） */
+    fun release()
+}
+
+/** 浮窗识曲（#42）：在别的应用上层放一个识曲小方块 */
+interface FloatRecognize {
+    val showing: kotlinx.coroutines.flow.StateFlow<Boolean>
+    /** 返回开关函数；打开时缺的权限（上层显示、录音、录制确认）依次去申请 */
+    @Composable fun toggler(): (on: Boolean) -> Unit
 }
 
 /** 麦克风录音（#34 听歌识曲） */

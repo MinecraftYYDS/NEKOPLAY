@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /*
  * 听歌识曲页（#40）的三个动件。都只在绘制阶段读 [frame] 和 [ListenMeter]，录音时每帧重画、不重组。
@@ -28,9 +30,14 @@ import androidx.compose.ui.unit.dp
  */
 
 /** 麦克风按钮：底色过渡，录音时外圈两道随音量起伏的扩散框，外框按已录秒数描一圈 */
-@Composable internal fun MicButton(listening: Boolean, meter: ListenMeter, frame: State<Long>, env: State<Float>, btn: Dp = 132.dp, onClick: () -> Unit) {
+@Composable internal fun MicButton(
+    listening: Boolean, meter: ListenMeter, frame: State<Long>, env: State<Float>, btn: Dp = 132.dp,
+    /** 不录音时的底色；浮窗盖在别的应用上，要实色 */
+    idle: Color = Color.Transparent, shadow: Dp = 0.dp,
+    onLong: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     val p = c
-    val fill by animateColorAsState(if (listening) p.p else Color.Transparent, Motion.standard(), label = "micFill")
+    val fill by animateColorAsState(if (listening) p.p else idle, Motion.standard(), label = "micFill")
     val ink by animateColorAsState(if (listening) Color.White else p.k, Motion.standard(), label = "micInk")
     val total = AudioMatch.ATTEMPTS.last().toFloat()
     // 外圈留给扩散框
@@ -45,17 +52,17 @@ import androidx.compose.ui.unit.dp
             drawRect(p.p.copy(alpha = a), Offset((this.size.width - grow) / 2, (this.size.height - grow) / 2), Size(grow, grow), style = Stroke(1.5.dp.toPx()))
         }
     }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(btn).press(.96f, true, onClick = onClick).background(fill).nbf(1.dp, p.k).drawWithContent {
+        Box(Modifier.size(btn).then(if (shadow > 0.dp) Modifier.shadow(shadow) else Modifier).press(.96f, true, onLong = onLong, onClick = onClick).background(fill).nbf(1.dp, p.k).drawWithContent {
             drawContent()
             val e = env.value; if (e <= 0.001f) return@drawWithContent
             val f = (meter.smoothSeconds(frame.value) / total).coerceIn(0f, 1f)
-            if (f > 0f) drawPerimeter(f, lerp(p.p, Color.White, .55f).copy(alpha = e), 4.dp.toPx())
+            if (f > 0f) drawPerimeter(f, lerp(p.p, Color.White, .55f).copy(alpha = e), (btn / 33).toPx().coerceAtLeast(2.dp.toPx()))
         }, contentAlignment = Alignment.Center) {
             Box(Modifier.graphicsLayer {
                 frame.value
                 val s = 1f + .1f * meter.shaped(0) * env.value
                 scaleX = s; scaleY = s
-            }) { NIcon(NIcons.mic, 52.dp, ink) }
+            }) { NIcon(NIcons.mic, btn * .4f, ink) }
         }
     }
 }
@@ -135,3 +142,40 @@ private fun DrawScope.drawPerimeter(f: Float, color: Color, w: Float) {
 }
 
 private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+
+/**
+ * 一次次识曲的状态（识曲页和浮窗共用，#42）：录音包络、帧时钟、结果。
+ * [frame] 只在录音时、以及停下后包络落回 0 之前每帧推进。
+ */
+@Stable internal class ListenUi(private val scope: kotlinx.coroutines.CoroutineScope) {
+    val meter = ListenMeter()
+    val frame = mutableLongStateOf(0L)
+    val env = androidx.compose.animation.core.Animatable(0f)
+    var job by mutableStateOf<kotlinx.coroutines.Job?>(null); private set
+    var result by mutableStateOf<ListenResult?>(null); private set
+    /** 这次全程没录到声音（内录时多半是正在放的应用不让录） */
+    var silent by mutableStateOf(false); private set
+    val listening get() = job != null
+
+    fun start(open: () -> MicStream) {
+        stop(); result = null; silent = false; meter.reset()
+        job = scope.launch {
+            val r = try { AudioListen.run(open(), meter::tick, meter::attempt) }
+            catch (e: SourceError) { ListenResult.Failed(e.message ?: "麦克风打不开") }
+            silent = r == ListenResult.NotFound && meter.silent
+            result = r; job = null
+        }
+    }
+    fun stop() { job?.cancel(); job = null }
+    fun clear() { result = null; silent = false }
+}
+
+@Composable internal fun rememberListen(): ListenUi {
+    val scope = rememberCoroutineScope()
+    val ui = remember { ListenUi(scope) }
+    val on = ui.listening
+    LaunchedEffect(on) { ui.env.animateTo(if (on) 1f else 0f, Motion.page()) }
+    LaunchedEffect(on) { while (on || ui.env.value > 0.001f) androidx.compose.runtime.withFrameMillis { ui.frame.longValue = it } }
+    DisposableEffect(Unit) { onDispose { ui.stop() } }
+    return ui
+}

@@ -8,6 +8,7 @@ import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -80,5 +81,18 @@ class ListenMeterTest {
         assertEquals(listOf(AttemptState.Sent, null, AttemptState.Hit, null, null), (0 until 5).map { m.attemptState(it) })
         assertNull(m.attemptState(5)); assertNull(m.attemptState(-1))
         m.reset(); assertEquals(List(5) { null }, (0 until 5).map { m.attemptState(it) })
+    }
+
+    @Test fun silenceNeedsAFullSecondOfNothing() {
+        // 内录被拒时 AudioRecord 给全 0（#42）：录满 1 秒、最大音量低于阈值才算没声音
+        val m = ListenMeter()
+        repeat(19) { m.tick((it + 1) * .05f, 0f) }
+        assertFalse(m.silent)
+        m.tick(1f, Float.NaN); assertTrue(m.silent)
+        m.tick(1.05f, 5e-5f); assertTrue(m.silent)
+        m.tick(1.1f, ListenMeter.SILENT); assertFalse(m.silent)
+        assertEquals(ListenMeter.SILENT, m.loudest)
+        m.tick(1.15f, 3f); assertEquals(1f, m.loudest)
+        m.reset(); assertEquals(0f, m.loudest); assertFalse(m.silent)
     }
 }
