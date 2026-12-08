@@ -27,6 +27,7 @@ object PluginPerms {
         Perm("library.read", "读取曲库", "读取你的歌单、喜欢的歌和播放历史", Risk.MID),
         Perm("lyric", "处理歌词", "拿到正在显示的歌词并修改（翻译、罗马音等）", Risk.MID),
         Perm("lan", "本机与局域网", "访问本机或局域网里的设备（自建服务器、本地模型、路由器等）", Risk.HIGH),
+        Perm("lan.serve", "向局域网提供歌曲", "把本地或已下载的歌临时放到局域网地址上，让音箱、电视等设备来拉取播放（投放用）", Risk.HIGH),
     )
     private val BY_ID = ALL.associateBy { it.id }
     private val ALIAS = mapOf("net" to "network", "http" to "network", "local-network" to "lan", "lyrics" to "lyric")
@@ -66,6 +67,7 @@ object PluginPerms {
         val g = granted(id) ?: emptySet()
         record(id, if (on) g + perm else g - perm, seen(id) + perm)
         if (!on && perm == "overlay") PluginExtV4.releaseDeskStyles(id)
+        if (!on && perm == "lan.serve") Plat.impl.lan?.stop(id, null)
     }
 
     /** 安装 / 更新前要用户确认的权限：声明了、中高风险、用户还没看过的 */

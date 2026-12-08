@@ -243,9 +243,12 @@ class JsSource(val file: File) {
     /** 同一个插件最多同时 8 个网络请求，多的排队 */
     private val net = kotlinx.coroutines.sync.Semaphore(8)
     /** 网络请求在脚本外面跑，完成后把结果交回脚本 */
-    private fun httpStart(rid: Long, req: String) {
+    private fun httpStart(rid: Long, req: String) = asyncStart(rid) { net.withPermit { PluginNet.http(this@JsSource, JSONObject(req)).toString() } }
+
+    /** 耗时操作在脚本外面跑，完成后把结果交回脚本里 __later 给的 Promise（nk.http、nk.lan.discover） */
+    internal fun asyncStart(rid: Long, block: suspend () -> String) {
         scope.launch {
-            val r = try { net.withPermit { true to PluginNet.http(this@JsSource, JSONObject(req)).toString() } }
+            val r = try { true to block() }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false to (e.message ?: e.toString()) }
             runCatching { lock.withLock { val q = js ?: return@withLock; results[rid] = r; runJs(q, "__resolve($rid)", "resolve.js") } }
         }
@@ -299,7 +302,8 @@ class JsSource(val file: File) {
         /** 脚本运行前先注入的工具：nk.http / nk.md5 / nk.aes / nk.store / nk.log / nk.host，以及注册入口 */
         fun prelude() = """
             const __p = {}; let __seq = 0;
-            const __http = (req) => new Promise((res, rej) => { const id = ++__seq; __p[id] = { res, rej }; __host.httpStart(id, req); });
+            globalThis.__later = (start) => new Promise((res, rej) => { const id = ++__seq; __p[id] = { res, rej }; start(id); });
+            const __http = (req) => __later(id => __host.httpStart(id, req));
             globalThis.__resolve = (id) => { const p = __p[id]; delete __p[id]; const r = JSON.parse(__host.take(id) || '[false,"无结果"]'); if (p) r[0] ? p.res(r[1]) : p.rej(new Error(r[1])); };
             globalThis.__call = (cid, fn, args) => { __invoke(fn, args).then(r => __host.done(cid, true, r), e => __host.done(cid, false, String(e && e.message || e))); };
             globalThis.nk = {

@@ -51,6 +51,7 @@ class DesktopPlat : PlatImpl {
     override val vst: VstHost get() = vstHost
     override val tap: AudioTap get() = vstHost.tap
     override val mic: Mic get() = DesktopMic
+    override val lan: LanHost get() = LanServer
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val img = org.jetbrains.skia.Image.makeFromEncoded(File(path).readBytes()).toComposeImageBitmap()

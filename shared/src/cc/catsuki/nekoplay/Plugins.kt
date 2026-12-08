@@ -169,7 +169,7 @@ object Plugins {
             val base = off - id
             if (target?.isMotion == true) base + list.value.filter { it.isMotion && it.id != id }.map { it.id } else base
         } else off + id
-        if (!v) PluginExtV4.releaseDeskStyles(id)
+        if (!v) { PluginExtV4.releaseDeskStyles(id); Plat.impl.lan?.stop(id, null) }
         off = nextOff
         prefs.edit().putStringSet("off", off).apply()
         bump()
@@ -227,7 +227,7 @@ object Plugins {
         val wasSource = get(id)?.isSource != false
         get(id)?.close()
         File(dir, "$id.js").delete()
-        PluginExtV4.releaseDeskStyles(id)
+        PluginExtV4.releaseDeskStyles(id); Plat.impl.lan?.stop(id, null)
         PluginPerms.forget(id); prefs.edit().remove("origin_$id").apply()
         list.value = list.value.filter { it.id != id }
         off = off - id; prefs.edit().putStringSet("off", off).apply()

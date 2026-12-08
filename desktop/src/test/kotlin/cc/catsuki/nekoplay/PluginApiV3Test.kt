@@ -34,7 +34,7 @@ class PluginApiV3Test {
             val info = s.call("info") as JSONObject
             assertEquals(PluginBridge.API, info.getInt("api"))
             assertTrue(info.getBoolean("timer")); assertFalse(info.getBoolean("nope"))
-            assertEquals(PluginBridge.FEATURES.size, info.getInt("n"))
+            assertEquals(PluginBridge.features().size, info.getInt("n"))
 
             val es = PluginBridge.entriesOf(s)
             assertEquals(listOf("main", "x"), es.map { it.id })

@@ -31,6 +31,8 @@ object PluginBridge {
         "view.box", "view.style", "view.fit", "view.sweep", "view.live", "view.transition", "view.toolbarColor",
         "settings.when", "settings.color", "settings.text", "settings.desklyric", "settings.button",
     )
+    /** 平台支持了才有的能力 */
+    fun features(): List<String> = FEATURES + (if (Plat.impl.lan != null) listOf("lan.serve", "lan.discover") else emptyList())
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
     fun hookAllowed(s: JsSource, fn: String) = HOOK_PERMS[fn]?.let { s.allowed(it) } ?: true
@@ -109,7 +111,7 @@ object PluginBridge {
     /** 注入 __nk3：v3 宿主函数（在 JsSource.start 里调用） */
     internal fun install(s: JsSource, q: QuickJs) {
         q.define("__nk3") {
-            function("features") { _ -> JSONArray(FEATURES).toString() }
+            function("features") { _ -> JSONArray(features()).toString() }
             function("player") { args ->
                 val op = args[0] as String
                 val a = (args.getOrNull(1) as? String)?.let { JSONArray(it) } ?: JSONArray()
@@ -163,6 +165,22 @@ object PluginBridge {
                 val arg = args.getOrNull(2)
                 PluginExtV4.handleOverlayOp(s.id, op, oid, arg)
             }
+            function("lan") { args ->
+                val op = args[0] as String
+                val a = (args.getOrNull(1) as? String).orEmpty(); val b = (args.getOrNull(2) as? String).orEmpty()
+                need(s, if (op == "discover") "lan" else "lan.serve")
+                val host = Plat.impl.lan ?: throw SourceError("这个平台不支持局域网投放")
+                when (op) {
+                    "serve" -> LanCast.serve(s, host, trackFrom(s, JSONObject(a.ifEmpty { "{}" })), JSONObject(b.ifEmpty { "{}" }).optString("peer").ifEmpty { null }).toString()
+                    "stop" -> host.stop(s.id, a.ifEmpty { null })
+                    "discover" -> {
+                        val o = JSONObject(b.ifEmpty { "{}" })
+                        val st = o.optString("st").filter { it.code in 0x21..0x7e }
+                        s.asyncStart(a.toLong()) { LanCast.discoverJson(host, st, o.optLong("timeout", 2_500)) }; null
+                    }
+                    else -> throw SourceError("不支持的局域网操作：$op")
+                }
+            }
             function("cmd") { args ->
                 val cmd = args[0] as String
                 if (cmd.startsWith("player.")) need(s, "player.control")
@@ -205,6 +223,10 @@ object PluginBridge {
             toggle: (id) => __nk3.overlay('toggle', String(id), null), lock: (id, v) => __nk3.overlay('lock', String(id), v == null ? null : !!v),
             reset: (id) => __nk3.overlay('reset', String(id), null), state: (id) => JSON.parse(__nk3.overlay('state', String(id), null) || '{}') };
           nk.command = { run: (id) => __nk3.cmd(String(id)) };
+          // 局域网投放（#46，桌面端）：serve 给一首本地 / 已下载的歌开局域网地址，stop 收回，discover 用 SSDP 找设备
+          nk.lan = { serve: (track, o) => JSON.parse(__nk3.lan('serve', JSON.stringify(track || {}), JSON.stringify(o || {}))),
+            stop: (url) => __nk3.lan('stop', url ? String(url) : '', ''),
+            discover: (o) => __later(id => __nk3.lan('discover', String(id), JSON.stringify(o || {}))).then(JSON.parse) };
           const __origInvoke = globalThis.__invoke;
           globalThis.__invoke = async (fn, args) => {
             if (fn === '__overlayLayout') {

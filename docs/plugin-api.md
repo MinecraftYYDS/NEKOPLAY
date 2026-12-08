@@ -50,7 +50,8 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | `player.control` | 中 | 播放控制（包含 `player.read`） |
 | `library.read` | 中 | 歌单、喜欢、最近播放，以及 `onLikeChange` 事件 |
 | `lyric` | 中 | `transformLyric`：拿到歌词并修改 |
-| `lan` | 高 | 访问本机 / 局域网地址（只要 `lan`、不要 `network` 也可以，适合只连自建服务器的插件）（`localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`100.64–127.*`、`*.local`、`*.lan` 等） |
+| `lan` | 高 | 访问本机 / 局域网地址（只要 `lan`、不要 `network` 也可以，适合只连自建服务器的插件）（`localhost`、`127.*`、`10.*`、`172.16–31.*`、`192.168.*`、`169.254.*`、`100.64–127.*`、`*.local`、`*.lan` 等）；也管 `nk.lan.discover` 搜索局域网设备 |
+| `lan.serve` | 高 | `nk.lan.serve`：把本地或已下载的歌临时放到局域网地址上，让音箱、电视来拉取（投放用，桌面端 0.7.1+） |
 
 **2. 安装和更新时确认。** 低风险权限装上就给；中 / 高风险权限在安装前弹窗列出，用户可以逐项取消。更新时只对**新增**的中高风险权限再问一次，用户收回过的权限更新后不会自己回来；「全部更新」只自动更新不需要新权限的插件。插件既能读听歌数据又能联网时，确认框会单独提醒。不是从订阅安装的插件（网址、文件）额外提示来源无法核对。
 
@@ -98,6 +99,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 曲库 | `library.read` |
 | 界面 | `ui.toast`、`ui.open`、`ui.openUrl`、`ui.refresh`、`page.route` |
 | 挂载点 | `entries.nav`、`entries.home`、`actions.track`、`menu.track`（菜单项定位 / 按来源显示 / 隐藏内置项） |
+| 局域网 | `lan.serve`、`lan.discover`（只有桌面端有，见「局域网投放」） |
 | 事件 | `events.track`、`events.play`、`events.like` |
 | 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
 | 其它 | `timer`、`lyric.transform`、`crypto.sha`、`crypto.hmac`、`ui.copy`、`net.hosts`、`perms.query` |
@@ -173,9 +175,21 @@ nk.registerFeature({
 | `nk.perms.has(name)` | 无 | 自己的某项权限是否生效（用户可能收回了） |
 | `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` / `nk.sleep(ms)` | 无 | 定时器：间隔至少 50ms，每个插件最多 32 个；有定时器在跑时插件不会被空闲回收 |
 
+| `nk.lan.serve(track, { peer? })` | `lan.serve` | 给一首本地或已下载的歌开一个局域网地址，返回曲目对象加 `{ url, mime, size, ext }`（见下面「局域网投放」） |
+| `nk.lan.stop(url?)` | `lan.serve` | 收回一个地址；不给 `url` 收回自己开过的全部。返回收回了几个 |
+| `await nk.lan.discover({ st?, timeout? })` | `lan` | SSDP 搜索局域网设备，返回 `[{ location, st, usn, server }]` |
+
 **曲目对象**：`{ id, title, artist, album, duration, cover, source }`。`id` 是本体里的 id，交回给本体时原样用；音源插件交给 `nk.player` 的曲目可以直接用自己的原始 id，本体会自动补上来源。
 
 **打开目标**（`open` 返回值或 `nk.ui.open`）：`plugin:<id>`、`plugin:<id>/<route>`、`plugins`（插件中心）、`settings`、`coverflow`、`player`（播放页）、`search`。
+
+**局域网投放**（宿主 0.7.1+，只有桌面端，用 `nk.host.has('lan.serve')` 判断）：给 DLNA / UPnP 投放这类插件用，本体只管开地址和搜设备，让设备播放（AVTransport 之类）由插件自己用 `nk.http` 发（需要 `lan`）。
+- `serve` 只认本地歌（扫描到的本地音乐）和已下载的歌，WebDAV 和没下载的在线歌会报错；格式按扩展名认：mp3、flac、m4a / mp4、aac、ogg / opus、wav、wma、ape。
+- `peer` 写接收端的局域网地址（如 `192.168.1.8`），本体用对着它的那块网卡的地址拼 `url`；不写时挑一块像局域网的网卡。
+- 地址带随机令牌，只回应本机和局域网来的连接，只认 `GET` / `HEAD`，支持单段 `Range`，带 `contentFeatures.dlna.org` 头。
+- 收回后立刻 404，正在传的连接也断开；每个插件同时最多 8 个地址，多的挤掉最早的；3 小时没人来拉自动收回；插件被关掉、删除或收回 `lan.serve` 时全部收回。
+- 第一次开地址时本体才开端口（Windows 可能弹防火墙询问，要允许「专用网络」），全部收回后关掉。
+- `discover` 每块局域网网卡各发一次 `M-SEARCH`，`st` 默认 `ssdp:all`，`timeout` 300–6000 毫秒（默认 2500）；只返回 `location` 是局域网地址的设备。
 
 **事件**（在注册对象里导出同名函数即可）：`onTrackChange(track)`、`onPlayState({ playing, id })`（需要 `player.read`）、`onLikeChange({ ...track, liked })`（需要 `library.read`）。
 

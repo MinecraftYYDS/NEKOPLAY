@@ -169,6 +169,8 @@ interface PlatImpl {
     val deviceAudio: DeviceAudio? get() = null
     /** 浮窗识曲（#42）；平台不支持时为 null */
     val floatRecognize: FloatRecognize? get() = null
+    /** 把歌临时放到局域网上（#46 投放）；平台不支持时为 null */
+    val lan: LanHost? get() = null
 }
 
 /** 录本机正在播放的声音（#42）：别的应用放的媒体声音，不含麦克风 */

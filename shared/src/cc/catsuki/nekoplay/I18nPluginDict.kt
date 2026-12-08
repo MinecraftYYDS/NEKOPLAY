@@ -21,6 +21,8 @@ internal object I18nPluginDict {
         "处理歌词" to "Process Lyrics", "拿到正在显示的歌词并修改（翻译、罗马音等）" to "Get the lyrics on screen and change them (translation, romanization, etc.)",
         "本机与局域网" to "Local Network",
         "访问本机或局域网里的设备（自建服务器、本地模型、路由器等）" to "Access this device or devices on your local network (self-hosted servers, local models, routers, etc.)",
+        "向局域网提供歌曲" to "Share Songs on Local Network",
+        "把本地或已下载的歌临时放到局域网地址上，让音箱、电视等设备来拉取播放（投放用）" to "Temporarily share local or downloaded songs at a local network address so speakers, TVs and other devices can play them (for casting)",
         // 安装确认与来源
         "官方插件仓库" to "Official plugin repository", "订阅" to "Subscription", "网址" to "URL", "本地文件" to "Local file",
         "备份恢复" to "Restored from backup", "未记录（旧版本安装）" to "Unknown (installed by an older version)",
@@ -83,6 +85,8 @@ internal object I18nPluginDict {
         "处理歌词" to "歌詞の処理", "拿到正在显示的歌词并修改（翻译、罗马音等）" to "表示中の歌詞を取得して変更（翻訳、ローマ字など）",
         "本机与局域网" to "ローカルネットワーク",
         "访问本机或局域网里的设备（自建服务器、本地模型、路由器等）" to "この端末やローカルネットワーク上の機器にアクセス（自前のサーバー、ローカルモデル、ルーターなど）",
+        "向局域网提供歌曲" to "ローカルネットワークに曲を公開",
+        "把本地或已下载的歌临时放到局域网地址上，让音箱、电视等设备来拉取播放（投放用）" to "ローカルの曲やダウンロード済みの曲を一時的にローカルネットワーク上のアドレスで公開し、スピーカーやテレビなどで再生できるようにします（キャスト用）",
         // 安装确认与来源
         "官方插件仓库" to "公式プラグインリポジトリ", "订阅" to "購読", "网址" to "URL", "本地文件" to "ローカルファイル",
         "备份恢复" to "バックアップから復元", "未记录（旧版本安装）" to "不明（旧バージョンでインストール）",
