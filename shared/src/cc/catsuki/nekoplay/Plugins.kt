@@ -346,7 +346,8 @@ object Plugins {
     }
     suspend fun toplists(pid: String): List<Playlist> = arr(get(pid)?.call("toplists")).map { playlist(pid, it) }
     suspend fun newAlbums(pid: String): List<Album> = arr(get(pid)?.call("newAlbums", 0, 0).let { if (it is JSONObject) it.opt("albums") ?: it.opt("items") else it }).map { album(pid, it) }
-    suspend fun myPlaylists(pid: String): List<Playlist> = arr(get(pid)?.call("myPlaylists")).map { playlist(pid, it) }
+    /** 插件不在（卸载中、订阅更新正在替换脚本）时报错，不当成「没有歌单」（#35） */
+    suspend fun myPlaylists(pid: String): List<Playlist> = arr((get(pid) ?: throw SourceError("音源插件暂时不可用")).call("myPlaylists")).map { playlist(pid, it) }
     suspend fun like(id: String, on: Boolean) { callFor(id, "like", raw(id), on) }
 
     /** 来源的显示名：组件上的小标签用；本地文件返回 null */

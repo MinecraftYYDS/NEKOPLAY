@@ -187,11 +187,17 @@ object Store {
         }
         runCatching { SourceApi.daily() }.onSuccess { daily.value = it; writeTracks("daily", it) }
         if (SourceApi.loggedIn) runCatching { SourceApi.playlists() }.onSuccess { l ->
-            playlists.value = l
-            runCatching { File(dir, "playlists.json").writeTextAtomic(JSONArray(l.map { JSONObject().put("id", it.id).put("n", it.name).put("c", it.count).put("cv", it.cover ?: "").put("l", it.liked).put("m", it.mine) }).toString()) }
-            l.firstOrNull { it.liked }?.let { lp -> runCatching { tracksOf(lp.id, refresh = true) } }
+            applyPlaylists(l).firstOrNull { it.liked }?.let { lp -> runCatching { tracksOf(lp.id, refresh = true) } }
         }
         loading.value = false
+    }
+
+    /** 刷新拿到的歌单列表：残缺的结果（#35）不覆盖已有的「我喜欢」，缓存里写合并后的 */
+    internal fun applyPlaylists(fresh: List<Playlist>): List<Playlist> {
+        val l = mergeRefreshedPlaylists(playlists.value, fresh, Plugins.main()?.id)
+        playlists.value = l
+        runCatching { File(dir, "playlists.json").writeTextAtomic(JSONArray(l.map { JSONObject().put("id", it.id).put("n", it.name).put("c", it.count).put("cv", it.cover ?: "").put("l", it.liked).put("m", it.mine) }).toString()) }
+        return l
     }
 
     /** 歌单曲目：内存里不常驻，读缓存或联网 */
@@ -208,10 +214,7 @@ object Store {
 
     /** 歌单增删改后：重新拉歌单列表，必要时刷新某个歌单的曲目缓存 */
     fun refreshPlaylists(changed: String? = null) = io.launch {
-        runCatching { SourceApi.playlists() }.onSuccess { l ->
-            playlists.value = l
-            runCatching { File(dir, "playlists.json").writeTextAtomic(JSONArray(l.map { JSONObject().put("id", it.id).put("n", it.name).put("c", it.count).put("cv", it.cover ?: "").put("l", it.liked).put("m", it.mine) }).toString()) }
-        }
+        runCatching { SourceApi.playlists() }.onSuccess { applyPlaylists(it) }
         if (changed != null) runCatching { tracksOf(changed, refresh = true) }
         plVersion.value++
     }
@@ -263,4 +266,19 @@ object Store {
         prefs.edit().remove("profile").remove("liked").apply()
         dir.listFiles()?.filter { it.name.startsWith("pl_") || it.name == "playlists.json" }?.forEach { it.delete() }
     }
+}
+
+/**
+ * 歌单刷新结果合并（#35）。同一个音源的账号不会没有「我喜欢」，所以新结果里少了它就是这次没拉全
+ * （插件临时读不到 cookie、接口没返回歌单字段等）：
+ * - 新结果是空的：保留原来的整份列表
+ * - 新结果有别的歌单但没有「我喜欢」：原来的「我喜欢」放回最前面
+ * 原来的「我喜欢」不属于当前主音源（换了主音源）时直接用新结果。
+ */
+internal fun mergeRefreshedPlaylists(old: List<Playlist>, fresh: List<Playlist>, mainPid: String?): List<Playlist> {
+    if (fresh.any { it.liked }) return fresh
+    val oldLiked = old.firstOrNull { it.liked } ?: return fresh
+    if (mainPid == null || Plugins.pidOf(oldLiked.id) != mainPid) return fresh
+    if (fresh.isEmpty()) return old
+    return listOf(oldLiked) + fresh.filter { it.id != oldLiked.id }
 }
