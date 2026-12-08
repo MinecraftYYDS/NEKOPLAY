@@ -50,7 +50,7 @@ class NetPolicyPropertyTest {
 
     @Test fun cacheNeverServesALowerQualityThanAsked() = runBlocking<Unit> {
         val levels = SourceApi.LEVELS.indices
-        checkAll(2000, Arb.set(Arb.int(levels), 0..levels.last + 1), Arb.int(-1..levels.last + 1)) { cachedIdx, want ->
+        checkAll(2000, subsets(levels.toList()), Arb.int(-1..levels.last + 1)) { cachedIdx, want ->
             val audio = CacheAudio(cachedIdx.map { EngineCache.key("t", SourceApi.LEVELS[it]) }.toSet())
             val got = EngineCache.cachedLevel("t", want, audio, null)?.first?.let { SourceApi.LEVELS.indexOf(it) }
             val target = want.coerceIn(levels)

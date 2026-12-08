@@ -68,6 +68,12 @@ class ListenMeterTest {
         assertEquals(ListenMeter.shape(.5f), m.shaped(1), 1e-6f)
     }
 
+    @Test fun aVeryQuietLoudestBarIsStillFull() {
+        // CI 上 kotest 缩出来的反例：只有一格 6.58e-5，以前被 1e-4 的下限压成 43%
+        val m = ListenMeter(); m.tick(0f, 6.581495e-5f)
+        assertEquals(ListenMeter.shape(6.581495e-5f), m.shaped(0), 1e-9f)
+    }
+
     @Test fun secondsNeverRunPastTheLastCheckpoint() {
         val m = ListenMeter(); m.tick(15f, .1f)
         m.phase(0); assertEquals(15f, m.smoothSeconds(1000))

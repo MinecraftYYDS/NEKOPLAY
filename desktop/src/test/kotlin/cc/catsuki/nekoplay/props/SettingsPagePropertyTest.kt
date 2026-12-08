@@ -6,7 +6,6 @@ import io.kotest.property.Arb
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.element
 import io.kotest.property.arbitrary.list
-import io.kotest.property.arbitrary.set
 import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -27,7 +26,7 @@ class SettingsPagePropertyTest {
     }
 
     @Test fun everySettingLandsOnExactlyTheRightPage() = runBlocking<Unit> {
-        checkAll(3000, Arb.list(spec, 0..12), Arb.set(Arb.element(pids), 0..4), Arb.element(pids + "")) { all, styled, selected0 ->
+        checkAll(3000, Arb.list(spec, 0..12), subsets(pids), Arb.element(pids + "")) { all, styled, selected0 ->
             val selected = if (selected0 in styled) selected0 else ""
             val pages = sections.associateWith { cc.catsuki.nekoplay.PluginView.settingsOnPage(it, all, styled, selected) }
             val at = "styled=$styled selected=$selected all=$all"

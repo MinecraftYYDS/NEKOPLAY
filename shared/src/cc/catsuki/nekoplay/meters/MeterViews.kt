@@ -259,8 +259,13 @@ private fun Modifier.onWidth(f: (Float) -> Unit) = this.onSizeChanged { f(it.wid
  * 列宽可以是小数（如 1.5）：按四舍五入算放大后的宽度，最后一段补齐到仪表右边缘，不然右边留一条缝（0.7.1）
  */
 internal fun spectroSlices(w: Float, cols: Int, split: Int, colPx: Float): Triple<Int, Int, Int> {
-    val iw = (w - cols * colPx).toInt().coerceAtLeast(0) // 余下的零头放在左边；仪表比一列还窄时没有零头
-    val left = ((cols - split) * colPx).roundToInt()
+    var iw = (w - cols * colPx).toInt().coerceAtLeast(0) // 余下的零头放在左边；仪表比一列还窄时没有零头
+    var left = ((cols - split) * colPx).roundToInt()
+    // 旧段四舍五入进位后新段可能只剩 0 像素：先从左边零头借，不够再让旧段少 1 像素，不然新段会越过右边缘
+    if (split > 0) {
+        val over = iw + left + 1 - w.toInt()
+        if (over > 0) { val take = minOf(over, iw); iw -= take; left = (left - (over - take)).coerceAtLeast(0) }
+    }
     return Triple(iw, left, (w.toInt() - iw - left).coerceAtLeast(1))
 }
 

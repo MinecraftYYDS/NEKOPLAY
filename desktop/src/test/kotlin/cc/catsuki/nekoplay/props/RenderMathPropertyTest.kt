@@ -55,17 +55,25 @@ class RenderMathPropertyTest {
     @Test fun spectrogramSlicesFillTheMeterForFractionalColumnWidths() = runBlocking<Unit> {
         // 仪表宽度 40~2000 像素（带小数），列宽 1~8 像素（以 0.05 为步长），环形缓冲的分界在任意列
         val cases = Arb.bind(Arb.int(4000..200_000), Arb.int(20..160), Arb.int(0..100_000)) { w100, c20, s -> Triple(w100 / 100f, c20 / 20f, s) }
-        checkAll(5000, cases) { (w, colPx, s) ->
-            val cols = (w / colPx).toInt().coerceAtLeast(1)
-            val split = s % cols
-            val (iw, left, right) = spectroSlices(w, cols, split, colPx)
-            val ctx = "w=$w colPx=$colPx cols=$cols split=$split → 左边空 $iw，旧段 $left，新段 $right"
-            assertTrue(iw in 0 until colPx.roundToInt().coerceAtLeast(1) + 1, "左边零头不对\n$ctx")
-            assertTrue(abs(left - (cols - split) * colPx) <= 0.5f + 1e-3f, "旧段被拉伸了\n$ctx")
-            if (split > 0) {
-                assertEquals(w.toInt(), iw + left + right, "没有铺满到右边缘\n$ctx")
-                assertTrue(abs(right - split * colPx) <= colPx + 1f, "新段被拉伸了\n$ctx")
-            } else assertTrue(abs(w.toInt() - (iw + left)) <= 1, "没有铺满到右边缘\n$ctx")
-        }
+        // 两个缩出来的反例（新段只剩 0 像素，补 1 像素后越过右边缘）：w=118.6/1.05 左边零头让 1 像素，w=40.7/1.1 零头是 0、旧段让 1 像素
+        val known = listOf(Triple(118.6f, 1.05f, 1), Triple(40.7f, 1.1f, 1))
+        checkAll(5000, cases) { c -> check(c) }
+        known.forEach { check(it) }
+    }
+
+    private fun check(c: Triple<Float, Float, Int>) {
+        val (w, colPx, s) = c
+        val cols = (w / colPx).toInt().coerceAtLeast(1)
+        val split = s % cols
+        val (iw, left, right) = spectroSlices(w, cols, split, colPx)
+        val ctx = "w=$w colPx=$colPx cols=$cols split=$split → 左边空 $iw，旧段 $left，新段 $right"
+        assertTrue(iw in 0 until colPx.roundToInt().coerceAtLeast(1) + 1, "左边零头不对\n$ctx")
+        // 四舍五入差半个像素以内；只有零头为 0、新段只剩 1 像素时旧段让出 1 像素
+        val slack = if (split > 0 && iw == 0 && right == 1) 1f else 0.5f
+        assertTrue(abs(left - (cols - split) * colPx) <= slack + 1e-3f, "旧段被拉伸了\n$ctx")
+        if (split > 0) {
+            assertEquals(w.toInt(), iw + left + right, "没有铺满到右边缘\n$ctx")
+            assertTrue(abs(right - split * colPx) <= colPx + 1f, "新段被拉伸了\n$ctx")
+        } else assertTrue(abs(w.toInt() - (iw + left)) <= 1, "没有铺满到右边缘\n$ctx")
     }
 }

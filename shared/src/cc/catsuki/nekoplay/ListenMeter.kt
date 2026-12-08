@@ -51,7 +51,8 @@ internal class ListenMeter(val size: Int = 96) {
         val lv = level(ago); if (lv <= 0f) return 0f
         var peak = 0f
         for (k in ago until minOf(ago + PEAK_TICKS, ticks, size)) peak = maxOf(peak, level(k))
-        val rel = (lv / maxOf(peak, 1e-4f)).coerceIn(0f, 1f)
+        // 窗口从 ago 起算，peak >= lv > 0，不用设下限（下限会让极小声的最响一格画不满）
+        val rel = (lv / peak).coerceIn(0f, 1f)
         return shape(peak) * rel * rel
     }
 
