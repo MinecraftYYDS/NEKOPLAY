@@ -163,6 +163,22 @@ interface PlatImpl {
     val vst: VstHost? get() = null
     /** 正在播放的声音的实时采样（给频谱 / 电平这类仪表用）；平台不支持时为 null */
     val tap: AudioTap? get() = null
+    /** 麦克风（听歌识曲用）；平台不支持时为 null */
+    val mic: Mic? get() = null
+}
+
+/** 麦克风录音（#34 听歌识曲） */
+interface Mic {
+    /** 录音权限：(已允许, 去申请) */
+    @Composable fun permission(): Pair<Boolean, () -> Unit> = true to {}
+    /** 打开麦克风开始录音；打不开时抛 SourceError，带给人看的原因 */
+    fun open(): MicStream
+}
+
+interface MicStream : AutoCloseable {
+    val sampleRate: Int
+    /** 阻塞读单声道采样（-1..1）写进 out，返回个数；≤ 0 表示没有了 */
+    fun read(out: FloatArray): Int
 }
 
 data class VstFound(val path: String, val name: String, val format: String)

@@ -75,6 +75,7 @@ sealed interface Page {
     data object DebugLog : Page
     data class ArtistAlbums(val id: String, val name: String) : Page
     data object Stats : Page
+    data object Recognize : Page
     /** 设置的二级分类页 */
     data class SetSub(val sec: String) : Page
     data object Feats : Page

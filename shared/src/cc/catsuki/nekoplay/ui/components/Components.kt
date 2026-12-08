@@ -180,6 +180,7 @@ object NIcons {
         "a11 11 0 0 0-6 0C6.8 3.7 5.8 4 5.8 4c-.6 1.5-.2 2.7-.1 3-.8.8-1.2 1.8-1.2 3 0 4.3 2.5 5.2 5 5.5-.4.4-.5 1-.5 2V21"
     const val doc = "s|M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6"
     const val shield = "s|M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3z"
+    const val mic = "s|M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1 -6 0zM5 11a7 7 0 0 0 14 0M12 18v3"
 }
 private val iconCache = HashMap<String, ImageVector>()
 /** 图标路径解析失败（皮肤 / 插件给了坏数据）时退回默认图标，不让界面崩掉 */

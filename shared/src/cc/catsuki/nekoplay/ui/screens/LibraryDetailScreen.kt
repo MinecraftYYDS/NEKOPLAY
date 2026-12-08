@@ -87,6 +87,7 @@ import java.util.Calendar
         item { ListRow({ RecentCover(rec.firstOrNull()?.cover, 56.dp, Modifier.heroAnchor("pl:recent", rec.firstOrNull()?.cover, "最近播放")) }, "最近播放", listMeta(rec)) { SharedHero.capture("pl:recent", rec.firstOrNull()?.cover, "最近播放"); nav.push(Page.Detail("recent", "recent", "最近播放")) } }
         if (Features.on("dl")) item { val dls by Downloads.items.collectAsState(); ListRow({ IconCover(NIcons.download, 56.dp) }, "本地下载", "${two(dls.size)} 首") { nav.push(Page.DlList) } }
         if (Features.on("stats")) item { ListRow({ IconCover(NIcons.chart, 56.dp) }, "听歌统计", "本机的播放次数和时长") { nav.push(Page.Stats) } }
+        if (Features.on("recog")) item { ListRow({ IconCover(NIcons.mic, 56.dp) }, "听歌识曲", "录一段声音，认出是哪首歌") { nav.push(Page.Recognize) } }
         if (Features.on("local")) item { val loc by LocalMusic.list.collectAsState(); ListRow({ IconCover(NIcons.disc, 56.dp) }, "本地音乐", if (loc.isEmpty()) "扫描手机 / 电脑里的歌" else "${two(loc.size)} 首") { nav.push(Page.Local) } }
         PluginBridge.entries("nav").forEach { e ->
             item(key = "pe_${e.pid}_${e.id}") { ListRow({ IconCover(pluginIcon(e.icon), 56.dp) }, e.title, Plugins.nameOf(e.pid)) { nav.push(Page.PluginPage(e.pid, e.route)) } }

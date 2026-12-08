@@ -149,6 +149,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     override val liveBlur = Build.VERSION.SDK_INT >= 31
     override val audio: Audio get() = exoAudio
     override val tap: AudioTap get() = exoAudio.tap
+    override val mic: Mic by lazy { AndroidMic(ctx) }
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -94,6 +94,8 @@ compose.desktop {
                 dmgPackageVersion = installerVersion
                 bundleID = "cc.catsuki.nekoplay"
                 iconFile.set(project.file("icons/icon.icns"))
+                // 听歌识曲要用麦克风（#34）：没有这项说明，macOS 不弹授权、只录到静音
+                infoPlist { extraKeysRawXml = "<key>NSMicrophoneUsageDescription</key><string>听歌识曲时录一段声音，识别是哪首歌</string>" }
             }
             linux { iconFile.set(project.file("icons/icon.png")) }
         }

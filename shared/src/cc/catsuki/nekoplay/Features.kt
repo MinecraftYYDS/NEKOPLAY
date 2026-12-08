@@ -39,6 +39,7 @@ object Features {
         F("monet", "动态取色", "按壁纸、背景图或歌曲封面自动生成配色", group = "visual"),
         F("motion", "动效与曲线", "界面过渡动画、曲线调参与动效插件接管", group = "visual"),
         F("stats", "听歌统计", "记录本机的播放次数和听歌时长", group = "ext"),
+        F("recog", "听歌识曲", "录一段声音，识别是哪首歌（结果来自网易云音乐）", group = "ext", supported = { Plat.impl.mic != null }),
         F("webdav", "WebDAV 备份", "配置、喜欢和最近播放备份到网盘", group = "ext"),
         F("side", "侧拉模式", "窗口贴边自动收起与滑出", desktop = true, group = "ext"),
         F("discord", "Discord 状态", "在 Discord 上展示正在听的歌", desktop = true, group = "ext"),
