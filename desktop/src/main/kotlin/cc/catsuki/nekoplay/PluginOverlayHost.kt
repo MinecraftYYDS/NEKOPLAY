@@ -144,8 +144,9 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
         undecorated = true, transparent = true, alwaysOnTop = true, focusable = false, resizable = false,
     ) {
         var hover by remember { mutableStateOf(false) }
-        var unlockReady by remember { mutableStateOf(false) }
-        var unlockProgress by remember { mutableFloatStateOf(0f) }
+        val hoverUnlockActive = DeskLyric.locked && DeskLyric.hoverUnlock
+        var unlockReady by remember(hoverUnlockActive) { mutableStateOf(false) }
+        var unlockProgress by remember(hoverUnlockActive) { mutableFloatStateOf(0f) }
 
         LaunchedEffect(Unit) { ClickThrough.hideFromTaskbar(window) }
         LaunchedEffect(DeskLyric.locked, unlockReady) { ClickThrough.set(window, DeskLyric.locked && !unlockReady) }
@@ -159,8 +160,8 @@ fun ApplicationScope.UnifiedDeskLyricWindow(appIcon: androidx.compose.ui.graphic
                 if (target is WindowPosition.Absolute) runCatching { window.setBounds(target.x.value.toInt(), target.y.value.toInt(), rw, rh) }
             }
         }
-        LaunchedEffect(DeskLyric.locked) {
-            if (!DeskLyric.locked) { unlockReady = false; unlockProgress = 0f; return@LaunchedEffect }
+        LaunchedEffect(hoverUnlockActive) {
+            if (!hoverUnlockActive) return@LaunchedEffect
             var hoverMs = 0L; var leaveMs = 0L
             while (true) {
                 kotlinx.coroutines.delay(100L)

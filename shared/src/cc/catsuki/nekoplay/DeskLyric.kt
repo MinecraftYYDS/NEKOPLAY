@@ -31,6 +31,7 @@ object DeskLyric {
 
     var on by mutableStateOf(false)          // 电脑：显示悬浮歌词窗
     var locked by mutableStateOf(false)      // 锁定：不能拖动，鼠标点击穿透
+    var hoverUnlock by mutableStateOf(true)
     var size by mutableIntStateOf(30)
     var x by mutableIntStateOf(-1); var y by mutableIntStateOf(-1)
     var width by mutableIntStateOf(860); var height by mutableIntStateOf(140)
@@ -52,6 +53,7 @@ object DeskLyric {
     private val k get() = Plat.prefs("ui")
     fun load() {
         on = k.getBoolean("dl_on", false); locked = k.getBoolean("dl_lock", false); size = k.getInt("dl_size", 30).coerceIn(18, 60)
+        hoverUnlock = k.getBoolean("dl_hover_unlock", true)
         x = k.getInt("dl_x", -1); y = k.getInt("dl_y", -1); notify = k.getBoolean("lyric_notify", false); showTr = k.getBoolean("dl_tr", true)
         width = k.getInt("dl_w", 860).coerceAtLeast(320); height = k.getInt("dl_h", 140).coerceAtLeast(80)
         styleKey = k.getString("dl_style", "") ?: ""
@@ -67,6 +69,7 @@ object DeskLyric {
     fun save() {
         showTr = lineMode == 1
         k.edit().putBoolean("dl_on", on).putBoolean("dl_lock", locked).putInt("dl_size", size)
+            .putBoolean("dl_hover_unlock", hoverUnlock)
             .putInt("dl_x", x).putInt("dl_y", y).putInt("dl_w", width).putInt("dl_h", height).putString("dl_style", styleKey)
             .putBoolean("lyric_notify", notify).putBoolean("dl_tr", showTr)
             .putInt("dl_lines", lineMode).putInt("dl_align", align).putInt("dl_color", colorIdx)
@@ -152,7 +155,13 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
     item { SwitchRow("字体加粗", "开启使用 800 粗体，关闭使用 500 常规字重", DeskLyric.bold) { DeskLyric.bold = it; DeskLyric.save() } }
     item { SwitchRow("文字深色描边", "在浅色或复杂壁纸上保持歌词清晰可读", DeskLyric.stroke) { DeskLyric.stroke = it; DeskLyric.save() } }
     item { Group("WINDOW") }
-    item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
+    item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
+    item {
+        SwitchRow("悬停 3 秒显示解锁按钮", "锁定后生效；关闭后仍可通过托盘解锁", DeskLyric.hoverUnlock) {
+            DeskLyric.hoverUnlock = it
+            DeskLyric.save()
+        }
+    }
     item {
         SetLine("悬浮窗位置", if (DeskLyric.x >= 0) "当前坐标：${DeskLyric.x}, ${DeskLyric.y}（点击立即水平居中回正）" else "当前为默认底部居中位置") {
             Box(Modifier.press { DeskLyric.resetPos() }.nbf(1.dp, p.k).padding(horizontal = 12.dp, vertical = 6.dp)) { T("一键回正", 12, p.k, 700) }
