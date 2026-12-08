@@ -123,8 +123,11 @@ class AudioListenTest {
         val started = CompletableDeferred<Unit>()
         val job = launch { AudioListen.run(mic, { s, _ -> if (s > .5f) started.complete(Unit) }, matcher = { _, _, _ -> emptyList() }) }
         withTimeout(5000) { started.await() }
+        val atStop = mic.sent
         job.cancel(); job.join()
         delay(50)
         assertTrue(mic.closed, "停止后麦克风还开着")
+        // 马上停：最多再读正在读的那一小段（以前会一直录满 15 秒才关，#44）
+        assertTrue(mic.sent - atStop <= 2 * mic.sampleRate / 20, "停止后又录了 ${(mic.sent - atStop) * 1000 / mic.sampleRate} 毫秒")
     }
 }

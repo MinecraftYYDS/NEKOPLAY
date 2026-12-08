@@ -147,7 +147,10 @@ private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t *
  * 一次次识曲的状态（识曲页和浮窗共用，#42）：录音包络、帧时钟、结果。
  * [frame] 只在录音时、以及停下后包络落回 0 之前每帧推进。
  */
-@Stable internal class ListenUi(private val scope: kotlinx.coroutines.CoroutineScope) {
+@Stable internal class ListenUi(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val matcher: suspend (AudioPrint.Print, String, Int) -> List<AudioMatch.Hit> = AudioMatch::match,
+) {
     val meter = ListenMeter()
     val frame = mutableLongStateOf(0L)
     val env = androidx.compose.animation.core.Animatable(0f)
@@ -155,18 +158,42 @@ private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t *
     var result by mutableStateOf<ListenResult?>(null); private set
     /** 这次全程没录到声音（内录时多半是正在放的应用不让录） */
     var silent by mutableStateOf(false); private set
-    val listening get() = job != null
+    /** 正在录音（连续识别等下一首时是 false，但 [active] 还是 true） */
+    var recording by mutableStateOf(false); private set
+    /** 连续识别在等：到这个时刻（毫秒）再听；0 表示没在等 */
+    var waitUntil by mutableLongStateOf(0L); private set
+    /** [result] 那次录音开始的时刻，结果卡片据此推算歌放到哪（#44） */
+    var resultRecAt = 0L; private set
+    private var recAt = 0L
+    val active get() = job != null
+    val listening get() = recording
 
-    fun start(open: () -> MicStream) {
+    /**
+     * 开始识别。[auto] 连续识别：认出来记下、等这首差不多放完（最多 30 秒）再听，没认出来隔 2 秒再听，
+     * 直到 [stop] 或者出错。每次认出来都记进识曲记录。
+     */
+    fun start(auto: Boolean = false, open: () -> MicStream) {
         stop(); result = null; silent = false; meter.reset()
         job = scope.launch {
-            val r = try { AudioListen.run(open(), meter::tick, meter::attempt) }
-            catch (e: SourceError) { ListenResult.Failed(e.message ?: "麦克风打不开") }
-            silent = r == ListenResult.NotFound && meter.silent
-            result = r; job = null
+            val me = coroutineContext[kotlinx.coroutines.Job]
+            try {
+                while (true) {
+                    meter.reset(); recording = true; waitUntil = 0L; recAt = 0L
+                    val r = try {
+                        AudioListen.run(open(), { s, lv -> if (recAt == 0L) recAt = System.currentTimeMillis() - (s * 1000).toLong(); meter.tick(s, lv) }, meter::attempt, matcher)
+                    } catch (e: SourceError) { ListenResult.Failed(e.message ?: "麦克风打不开") }
+                    recording = false
+                    val quiet = r == ListenResult.NotFound && meter.silent
+                    if (r is ListenResult.Found) RecognizeHistory.add(r.hits.first())
+                    if (RecognizeClock.replaces(auto, r, result)) { result = r; silent = quiet; resultRecAt = recAt }
+                    val wait = RecognizeClock.next(auto, r, quiet, recAt, System.currentTimeMillis()) ?: break
+                    waitUntil = System.currentTimeMillis() + wait
+                    kotlinx.coroutines.delay(wait)
+                }
+            } finally { if (job === me) { recording = false; waitUntil = 0L; job = null } }
         }
     }
-    fun stop() { job?.cancel(); job = null }
+    fun stop() { job?.cancel(); job = null; recording = false; waitUntil = 0L }
     fun clear() { result = null; silent = false }
 }
 

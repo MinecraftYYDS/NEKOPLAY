@@ -155,6 +155,10 @@ object Boot {
     val err by Engine.error.collectAsState()
     val openPlayer by PlayerBus.openSeq.collectAsState()
     LaunchedEffect(openPlayer) { if (openPlayer > 0 && Engine.state.value.current != null) nav.player = true }
+    val openRecog by RecognizeBus.openSeq.collectAsState()
+    LaunchedEffect(openRecog) {
+        if (openRecog > 0 && Features.on("recog") && Plat.impl.mic != null) { nav.player = false; if (nav.stack.lastOrNull() != Page.Recognize) nav.push(Page.Recognize) }
+    }
     // 手机横屏且已启用 3D 封面墙功能插件时自动进入封面墙；转回竖屏自动退出
     val allPlugs by Plugins.list.collectAsState()
     LaunchedEffect(Plugins.rev, Features.off) { AnimStyle.applyPlugin(if (Features.on("motion")) Plugins.activeMotionProfile() else null) }

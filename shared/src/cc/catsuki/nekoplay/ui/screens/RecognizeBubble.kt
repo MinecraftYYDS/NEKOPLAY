@@ -67,7 +67,8 @@ import kotlinx.coroutines.delay
             detectDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { ch, d -> ch.consume(); onDrag(d.x, d.y) }
         }) {
             MicButton(ui.listening, ui.meter, ui.frame, envState, btn = 56.dp, idle = p.page, shadow = 6.dp, onLong = { ui.stop(); onClose() }) {
-                if (ui.listening) ui.stop() else { card = null; ui.start(open) }
+                // 连续识别（#44）跟识曲页的开关走
+                if (ui.active) ui.stop() else { card = null; ui.start(Plat.prefs("ui").getBoolean("recogAuto", false), open) }
             }
         }
         if (toRight) panel()

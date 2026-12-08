@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -65,7 +66,8 @@ internal object AudioListen {
         }
         try {
             withContext(Dispatchers.IO) {
-                while (n < max && !found.isCompleted) {
+                // 被取消（用户点了停止）就马上停下，麦克风在 finally 里关；read 是阻塞的，靠每读一小段查一次
+                while (isActive && n < max && !found.isCompleted) {
                     val k = stream.read(chunk)
                     if (k <= 0) break
                     val m = min(k, max - n)
