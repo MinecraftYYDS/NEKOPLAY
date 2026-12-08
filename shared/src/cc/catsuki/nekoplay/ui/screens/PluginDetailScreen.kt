@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
                         val acc by PluginStore.accounts.collectAsState()
                         val who = acc[id]
                         if (who == null) LinkBtn("登录", 14) { nav.push(Page.PluginLogin(id)) }
-                        else LinkBtn("退出登录（$who）", 14) { confirmLogout(nav, name) { scope.launch { runCatching { inst.call("logout") }; PluginStore.refresh() } } }
+                        else LinkBtn("退出登录（$who）", 14) { confirmLogout(nav, name) { if (id == Plugins.main()?.id) Store.logout() else PluginStore.logout(id) } }
                     }
                     if (inst.has("action")) LinkBtn("执行", 14) {
                         scope.launch {

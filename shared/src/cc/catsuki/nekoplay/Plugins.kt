@@ -353,21 +353,3 @@ object Plugins {
     /** 来源的显示名：组件上的小标签用；本地文件返回 null */
     fun sourceName(id: String): String? = if (isPlugin(id)) nameOf(pidOf(id)) else null
 }
-
-/** 音源插件的账号与歌单缓存（数据层状态，与 PluginUi 解耦） */
-object PluginStore {
-    fun logout(id: String) = io.launch { runCatching { Plugins.get(id)?.call("logout") }; refresh() }
-    val accounts = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
-    val playlists = kotlinx.coroutines.flow.MutableStateFlow<Map<String, List<Playlist>>>(emptyMap())
-    private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-    fun refresh() = io.launch {
-        val acc = HashMap<String, String>(); val pls = HashMap<String, List<Playlist>>()
-        for (s in Plugins.enabledSources) {
-            if (!s.start() || !s.has("account")) continue
-            val a = runCatching { s.call("account") as? JSONObject }.getOrNull() ?: continue
-            acc[s.id] = a.optString("name")
-            if (s.has("myPlaylists")) runCatching { Plugins.myPlaylists(s.id) }.onSuccess { pls[s.id] = it }
-        }
-        accounts.value = acc; playlists.value = pls
-    }
-}
