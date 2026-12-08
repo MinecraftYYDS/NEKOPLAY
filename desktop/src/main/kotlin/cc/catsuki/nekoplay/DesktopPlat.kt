@@ -18,6 +18,7 @@ import java.util.Properties
 
 /** 桌面平台实现（Windows / macOS / Linux） */
 class DesktopPlat : PlatImpl {
+    init { atomicReplace = AtomicMove::replace }
     companion object {
         private var backStack = ArrayList<Pair<() -> Boolean, () -> Unit>>()
         /** Esc：交给当前启用的返回处理 */

@@ -53,11 +53,18 @@ private inline fun <R> java.io.File.withSlot(block: (FileSlot) -> R): R {
     return synchronized(slot) { block(slot) }
 }
 
+/**
+ * 用写好的临时文件原子地替换目标，成功返回 true。默认 renameTo：安卓、iOS、Linux / macOS 上就是原子替换。
+ * Windows 上 renameTo 在目标已存在或正被别人打开时会失败（#49），桌面端换成 MoveFileEx 的实现（见 DesktopPlat）。
+ */
+var atomicReplace: (tmp: java.io.File, target: java.io.File) -> Boolean = { tmp, target -> tmp.renameTo(target) }
+
 private fun java.io.File.writeAtomicLocked(text: String) {
     parentFile?.let { if (!it.exists()) it.mkdirs() }
     val tmp = java.io.File(parentFile, "$name.tmp")
     tmp.writeText(text)
-    if (!tmp.renameTo(this)) {
+    // 下面的退路不是原子的，只在原子替换一直失败时才走
+    if (!atomicReplace(tmp, this)) {
         if (exists()) delete()
         if (!tmp.renameTo(this)) {
             writeText(text)

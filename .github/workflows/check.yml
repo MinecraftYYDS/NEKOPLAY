@@ -17,6 +17,18 @@ jobs:
         working-directory: desktop
         run: chmod +x gradlew && ./gradlew archCheck compileKotlin test --no-daemon
 
+  # 桌面版主要在 Windows 上用；文件替换、计时这类问题只在 Windows 上出（#49），单测在 Windows 上也跑一遍
+  windows-desktop-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: 桌面端单测（Windows）
+        working-directory: desktop
+        shell: bash
+        run: ./gradlew test --no-daemon
+
   android-compile:
     runs-on: ubuntu-latest
     steps:

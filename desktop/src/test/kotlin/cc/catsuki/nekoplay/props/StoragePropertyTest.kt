@@ -54,6 +54,7 @@ class StoragePropertyTest {
     }
 
     @Test fun atomicWritesAreSeenWholeOrNotAtAll() = runBlocking<Unit> {
+        TestEnv.init() // 装上桌面端的原子替换（#49）
         val dir = File(System.getProperty("user.home"), "atomic-prop").apply { mkdirs() }
         checkAll(40, Arb.list(Arb.int(1..200_000), 2..12)) { lens ->
             val f = File(dir, "kv.txt")
