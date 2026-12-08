@@ -29,7 +29,7 @@ class AtomicMoveTest {
     @Test fun aBrieflyHeldTargetIsRetried() {
         val tmp = File(dir, "c.tmp").apply { writeText("x") }
         var calls = 0; val slept = mutableListOf<Long>()
-        val ok = AtomicMove.replace(tmp, File(dir, "c"), { _, _ -> if (++calls < 4) throw IOException("被占用") }, { slept += it })
+        val ok = AtomicMove.replace(tmp, File(dir, "c"), { _, _ -> if (++calls < 4) throw IOException("被占用") }, { slept += it }, spins = 0)
         assertTrue(ok); assertEquals(4, calls); assertEquals(listOf(2L, 4L, 8L), slept)
         assertEquals(listOf(2L, 4L, 8L, 16L, 25L, 25L), (0..5).map(AtomicMove::backoff))
     }
@@ -37,10 +37,22 @@ class AtomicMoveTest {
     @Test fun itGivesUpAfterAboutASecond() {
         val tmp = File(dir, "d.tmp").apply { writeText("x") }
         var waited = 0L; var calls = 0
-        val ok = AtomicMove.replace(tmp, File(dir, "d"), { _, _ -> calls++; throw IOException("一直被占用") }, { waited += it })
+        val ok = AtomicMove.replace(tmp, File(dir, "d"), { _, _ -> calls++; throw IOException("一直被占用") }, { waited += it }, spins = 0)
         assertFalse(ok)
         assertTrue(waited <= AtomicMove.MAX_WAIT_MS && waited > AtomicMove.MAX_WAIT_MS - 30, "等了 $waited 毫秒")
         assertTrue(calls in 2..AtomicMove.TRIES)
+    }
+
+    @Test fun itFirstRetriesRightAwayBeforeSleeping() {
+        // 读的人一般马上就关文件：先紧接着重试，碰上空隙就不用睡
+        val tmp = File(dir, "f.tmp").apply { writeText("x") }
+        var calls = 0; val slept = mutableListOf<Long>()
+        assertTrue(AtomicMove.replace(tmp, File(dir, "f"), { _, _ -> if (++calls <= AtomicMove.SPINS) throw IOException("被占用") }, { slept += it }))
+        assertEquals(AtomicMove.SPINS + 1, calls); assertEquals(emptyList(), slept)
+        // 每睡一次之后又能紧接着重试一轮
+        calls = 0
+        assertTrue(AtomicMove.replace(tmp, File(dir, "f"), { _, _ -> if (++calls <= 2 * 3 + 1) throw IOException("被占用") }, { slept += it }, spins = 3))
+        assertEquals(listOf(2L), slept)
     }
 
     @Test fun aVanishedTmpStopsRightAway() {

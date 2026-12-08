@@ -59,29 +59,27 @@ private inline fun <R> java.io.File.withSlot(block: (FileSlot) -> R): R {
  */
 var atomicReplace: (tmp: java.io.File, target: java.io.File) -> Boolean = { tmp, target -> tmp.renameTo(target) }
 
-private fun java.io.File.writeAtomicLocked(text: String) {
+/** 写成功返回 true；目标一直被占着替换不了时返回 false，目标保持原来完整的内容 */
+private fun java.io.File.writeAtomicLocked(text: String): Boolean {
     parentFile?.let { if (!it.exists()) it.mkdirs() }
     val tmp = java.io.File(parentFile, "$name.tmp")
     tmp.writeText(text)
-    // 下面的退路不是原子的，只在原子替换一直失败时才走
-    if (!atomicReplace(tmp, this)) {
-        if (exists()) delete()
-        if (!tmp.renameTo(this)) {
-            writeText(text)
-            tmp.delete()
-        }
-    }
+    if (atomicReplace(tmp, this)) return true
+    // 退路：先删再改名。删不掉（还被别人开着）就放弃这一次，不直接往目标里写，免得读的人看到半截
+    if (exists() && !delete() && exists()) { tmp.delete(); return false }
+    if (!tmp.renameTo(this)) { writeText(text); tmp.delete() }
+    return true
 }
 
-/** 原子写入文本（先写同目录 .tmp 再替换目标，兼容 Desktop / Windows / Android / iOS，避免强杀截断损坏 JSON）；算作最新版本 */
+/** 原子写入文本（先写同目录 .tmp 再替换目标，兼容 Desktop / Windows / Android / iOS，避免强杀截断损坏 JSON）；写成了就算作最新版本 */
 fun java.io.File.writeTextAtomic(text: String) {
     val v = nextWriteVersion()
-    withSlot { slot -> writeAtomicLocked(text); slot.written = maxOf(slot.written, v) }
+    withSlot { slot -> if (writeAtomicLocked(text)) slot.written = maxOf(slot.written, v) }
 }
 
 /** 只有 [version] 比这个文件上次落盘的版本新才写；返回是否写了 */
 fun java.io.File.writeTextAtomicIfNewer(version: Long, text: String): Boolean = withSlot { slot ->
-    if (version <= slot.written) false else { writeAtomicLocked(text); slot.written = version; true }
+    if (version <= slot.written || !writeAtomicLocked(text)) false else { slot.written = version; true }
 }
 
 /** 删除文件并记为最新版本：之前排队中的写入不会再把它写回来 */
