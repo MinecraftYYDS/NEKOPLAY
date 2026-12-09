@@ -39,7 +39,8 @@ class AppDelegate @OverrideInit constructor() : UIResponder(), UIApplicationDele
     }
 
     override fun application(app: UIApplication, openURL: platform.Foundation.NSURL, options: Map<Any?, *>): Boolean { onOpenUrl(openURL.absoluteString ?: ""); return true }
-    override fun applicationDidEnterBackground(application: UIApplication) = onBackground()
+    override fun applicationDidEnterBackground(application: UIApplication) { AppLife.foreground.value = false; onBackground() }
+    override fun applicationWillEnterForeground(application: UIApplication) { AppLife.foreground.value = true }
     override fun applicationWillTerminate(application: UIApplication) = onBackground()
 }
 

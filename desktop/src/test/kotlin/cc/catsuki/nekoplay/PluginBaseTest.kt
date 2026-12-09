@@ -91,7 +91,7 @@ class PluginBaseTest {
         @Suppress("UNREACHABLE_CODE") JSONObject()
     }
 
-    @Test fun snapshotIsConsistentAndChangesArriveOnlyWhenSomethingHappens() = runBlocking {
+    @Test fun snapshotIsConsistentAndChangesArriveOnlyWhenSomethingHappens() = runBlocking<Unit> {
         val s = Plugins.importAll(feature)
         assertEquals(List(6) { true }, (s.call("has") as JSONArray).let { a -> (0 until a.length()).map { a.getBoolean(it) } })
         assertTrue(s.has("onPlayerChange"), "nk.on 订阅的事件要算进插件能接的事件")

@@ -68,7 +68,7 @@ object Plugins {
             while (true) {
                 kotlinx.coroutines.delay(60_000L)
                 val now = System.currentTimeMillis()
-                list.value.forEach { s -> if (s.isRunning && !s.background && !s.hasTimers && s.lastUsedAt > 0L && now - s.lastUsedAt > 5 * 60_000L) s.close() }
+                list.value.forEach { s -> if (s.isRunning && !s.background && !s.hasTimers && !PluginSessions.has(s.id) && s.lastUsedAt > 0L && now - s.lastUsedAt > 5 * 60_000L) s.close() }
             }
         }
     }

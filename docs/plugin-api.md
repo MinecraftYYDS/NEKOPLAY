@@ -100,7 +100,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 界面 | `ui.toast`、`ui.open`、`ui.openUrl`、`ui.refresh`、`page.route` |
 | 挂载点 | `entries.nav`、`entries.home`、`actions.track`、`menu.track`（菜单项定位 / 按来源显示 / 隐藏内置项） |
 | 局域网 | `lan.serve`、`lan.discover`（只有桌面端有，见「局域网投放」） |
-| 底座（多设备） | `player.snapshot`、`events.player`、`player.mode`、`player.resolveTrack`、`player.handoff`、`events.on`，见 [插件底座接口](plugin-api-base.md) |
+| 底座（多设备） | `player.snapshot`、`events.player`、`player.mode`、`player.resolveTrack`、`player.handoff`、`events.on`、`ui.confirm`、`ui.prompt`、`ui.choose`、`net.pair`、`net.session`，见 [插件底座接口](plugin-api-base.md) |
 | 事件 | `events.track`、`events.play`、`events.like` |
 | 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
 | 其它 | `timer`、`lyric.transform`、`crypto.sha`、`crypto.hmac`、`ui.copy`、`net.hosts`、`perms.query` |

@@ -105,8 +105,11 @@ private class NoRedirect : NSObject(), NSURLSessionTaskDelegateProtocol {
     }
 }
 
-class OkHttpClient private constructor(private val connectMs: Long, private val readMs: Long, private val follow: Boolean = true) {
+class OkHttpClient private constructor(private val connectMs: Long, private val readMs: Long, private val follow: Boolean = true, private val pingMs: Long = 0) {
     constructor() : this(10_000, 15_000)
+
+    /** 长连接（见 WebSocket.kt） */
+    fun newWebSocket(r: Request, listener: WebSocketListener): WebSocket = IosWebSocket(r, listener, connectMs + 15_000, pingMs)
 
     private val session: NSURLSession by lazy {
         val c = NSURLSessionConfiguration.ephemeralSessionConfiguration
@@ -120,7 +123,7 @@ class OkHttpClient private constructor(private val connectMs: Long, private val 
         if (follow) NSURLSession.sessionWithConfiguration(c) else NSURLSession.sessionWithConfiguration(c, NoRedirect(), null)
     }
 
-    fun newBuilder() = Builder(connectMs, readMs, follow)
+    fun newBuilder() = Builder(connectMs, readMs, follow, pingMs)
 
     fun newCall(r: Request): Call = object : Call {
         private var task: NSURLSessionDataTask? = null
@@ -165,7 +168,7 @@ class OkHttpClient private constructor(private val connectMs: Long, private val 
         }
     }
 
-    class Builder internal constructor(private var connectMs: Long, private var readMs: Long, private var follow: Boolean = true) {
+    class Builder internal constructor(private var connectMs: Long, private var readMs: Long, private var follow: Boolean = true, private var pingMs: Long = 0) {
         constructor() : this(10_000, 15_000)
         fun connectTimeout(n: Long, u: TimeUnit): Builder { connectMs = u.toMillis(n); return this }
         fun readTimeout(n: Long, u: TimeUnit): Builder { readMs = u.toMillis(n); return this }
@@ -173,6 +176,7 @@ class OkHttpClient private constructor(private val connectMs: Long, private val 
         fun callTimeout(n: Long, u: TimeUnit): Builder = this
         fun followRedirects(b: Boolean): Builder { follow = b; return this }
         fun followSslRedirects(b: Boolean): Builder { if (!b) follow = false; return this }
-        fun build() = OkHttpClient(connectMs, readMs, follow)
+        fun pingInterval(n: Long, u: TimeUnit): Builder { pingMs = u.toMillis(n); return this }
+        fun build() = OkHttpClient(connectMs, readMs, follow, pingMs)
     }
 }

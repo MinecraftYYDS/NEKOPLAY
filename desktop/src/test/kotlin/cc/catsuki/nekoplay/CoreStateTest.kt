@@ -204,6 +204,7 @@ class CoreStateTest {
             "桌面歌词已切回经典样式；问题解决后到「设置 → 歌词 → 桌面歌词样式」重新选择",
             "浮窗暂不显示内容；关掉再打开、换歌或修改插件设置时会再试一次", "浮窗暂不显示内容；关掉再打开或修改插件设置时会再试一次",
             "桌面歌词已锁定", "点按这里解锁", "在 NEKOPLAY 里隐藏", "回到本应用时先收起桌面歌词，离开后再出现", "请允许 NEKOPLAY 显示在其他应用上层",
+            "来自插件", "插件请求", "允许插件连接这个服务器？", "允许后插件可以和这个服务器保持长连接（比如多设备同步），连接时服务器能看到你的设备在线。", "这个地址没有加密，传输内容可能被人看到。", "以后可以在插件详情页解除配对。", "允许连接", "已配对的服务器", "解除", "已解除配对",
             PluginHotkeys.ST_OK, PluginHotkeys.ST_BUSY, PluginHotkeys.ST_INVALID, PluginHotkeys.ST_CONFLICT, PluginHotkeys.ST_NO_PERM, PluginHotkeys.ST_UNSUPPORTED,
         )
         for (s in texts) {

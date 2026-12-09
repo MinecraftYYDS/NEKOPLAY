@@ -170,6 +170,17 @@ import kotlinx.coroutines.launch
                         }
                     }
                 }
+                // 配对过的服务器（net.session）：可以单独解除，已有的连接立刻断开
+                val pairs = remember(permRev) { PluginSessions.paired(id).sorted() }
+                if (inst != null && pairs.isNotEmpty()) {
+                    T(tr("已配对的服务器"), 14, w = 700, modifier = Modifier.padding(top = 14.dp))
+                    pairs.forEach { o ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            T(o, 12, p.s, mono = true, lines = 2, modifier = Modifier.weight(1f))
+                            OutlineBtn("解除", 32.dp, 12, 12.dp) { PluginSessions.unpair(id, o); permRev++; nav.toast = "已解除配对" }
+                        }
+                    }
+                }
             }
         }
         item {

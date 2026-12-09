@@ -70,13 +70,15 @@ object AndroidDeskLyric : DeskLyricHost {
     const val ACTION_UNLOCK = "cc.catsuki.nekoplay.DESK_LYRIC_UNLOCK"
     const val ACTION_CLOSE = "cc.catsuki.nekoplay.DESK_LYRIC_CLOSE"
 
-    private val inApp = MutableStateFlow(false)
+    /** 和插件长连接共用（PluginSessions 按它判断前后台） */
+    private val inApp get() = AppLife.foreground
     private val shown = MutableStateFlow(false)
     private var started = 0
     private var win: DeskLyricWindow? = null
 
     fun start(ctx: Context) {
         val app = ctx.applicationContext as Application
+        inApp.value = false
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { started++; inApp.value = true }
             override fun onActivityStopped(a: Activity) { started = (started - 1).coerceAtLeast(0); inApp.value = started > 0 }

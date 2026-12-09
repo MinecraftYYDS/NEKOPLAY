@@ -68,6 +68,18 @@ internal object I18nPluginDict {
             "The overlay shows nothing for now. It tries again when you reopen it, change tracks or change the plugin's settings.",
         "浮窗暂不显示内容；关掉再打开或修改插件设置时会再试一次" to
             "The overlay shows nothing for now. It tries again when you reopen it or change the plugin's settings.",
+        // 本体弹窗与长连接（#55）
+        "来自插件" to "From plugin",
+        "插件请求" to "Plugin request",
+        "允许插件连接这个服务器？" to "Let the plugin connect to this server?",
+        "允许后插件可以和这个服务器保持长连接（比如多设备同步），连接时服务器能看到你的设备在线。" to
+            "The plugin will be able to keep a live connection to this server (for example, to sync between devices). While connected, the server can see that your device is online.",
+        "这个地址没有加密，传输内容可能被人看到。" to "This address is not encrypted, so others may be able to see what is sent.",
+        "以后可以在插件详情页解除配对。" to "You can unpair it later on the plugin's details page.",
+        "允许连接" to "Allow",
+        "已配对的服务器" to "Paired servers",
+        "解除" to "Unpair",
+        "已解除配对" to "Unpaired",
     )
 
     val ja: Map<String, String> = mapOf(
@@ -136,5 +148,16 @@ internal object I18nPluginDict {
             "オーバーレイは現在何も表示していません。開き直す、曲を変える、プラグインの設定を変えると再試行します。",
         "浮窗暂不显示内容；关掉再打开或修改插件设置时会再试一次" to
             "オーバーレイは現在何も表示していません。開き直すか、プラグインの設定を変えると再試行します。",
+        // 本体弹窗与长连接（#55）
+        "来自插件" to "プラグインから",
+        "插件请求" to "プラグインからのリクエスト",
+        "允许插件连接这个服务器？" to "このサーバーへの接続をプラグインに許可しますか？",
+        "允许后插件可以和这个服务器保持长连接（比如多设备同步），连接时服务器能看到你的设备在线。" to "許可すると、プラグインはこのサーバーと常時接続できます（複数デバイス間の同期など）。接続中はサーバーからこのデバイスがオンラインであることが分かります。",
+        "这个地址没有加密，传输内容可能被人看到。" to "このアドレスは暗号化されていないため、送受信する内容を第三者に見られる可能性があります。",
+        "以后可以在插件详情页解除配对。" to "あとでプラグインの詳細ページからペアリングを解除できます。",
+        "允许连接" to "接続を許可",
+        "已配对的服务器" to "ペアリング済みのサーバー",
+        "解除" to "解除",
+        "已解除配对" to "ペアリングを解除しました",
     )
 }

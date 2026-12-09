@@ -12,6 +12,9 @@
 | `player.resolveTrack` | `nk.player.refOf(track)`、`await nk.player.resolveTrack(ref)` | `player.read` |
 | `player.handoff` | `await nk.player.handoff.prepare / release / start` | `player.control` |
 | `events.on` | `nk.on(事件, 函数)`、`nk.off(事件, 函数)` | 和事件本身相同 |
+| `ui.confirm`、`ui.prompt`、`ui.choose` | `await nk.ui.confirm / prompt / choose` | 不需要 |
+| `net.pair` | `await nk.net.pair(url)`、`nk.net.paired()`、`nk.net.unpair(url?)` | `network`（局域网地址要 `lan`） |
+| `net.session` | `nk.net.session(url, options)` | 同上，且服务器已配对 |
 
 `player.control` 包含 `player.read`。
 
@@ -145,3 +148,46 @@ off();                                   // 或 nk.off('onPlayerChange', fn)
 ```
 
 和在注册对象里导出同名函数等价（两种写法可以同时用，导出的函数先跑），一个事件可以挂多个函数。权限和导出函数一样：`onTrackChange`、`onPlayState`、`onPlayerChange` 要 `player.read`，`onLikeChange` 要 `library.read`。
+
+---
+
+## 本体弹窗：`ui.confirm` / `ui.prompt` / `ui.choose`
+
+弹窗由本体画，标题上方固定写「来自插件 · 插件名」，插件改不掉。同一个插件同时只能有一个弹窗在等回答（再弹会报错）；5 分钟没人理、插件被关掉时当作取消。
+
+```js
+const ok = await nk.ui.confirm('清空同步记录？', '清空后其他设备也会看不到', { ok: '清空', danger: true });   // true / false
+const name = await nk.ui.prompt('给这台设备起个名字', { value: '客厅电脑', hint: '名字', password: false }); // 字符串，取消为 null
+const id = await nk.ui.choose('同步到哪台设备', [{ id: 'pc', label: '书房电脑', sub: '在线' }, 'phone'], { selected: ['pc'] });
+const ids = await nk.ui.choose('同步哪些内容', ['喜欢', '歌单', '播放进度'], { multi: true });                  // 数组，取消为 null
+```
+
+选项可以是字符串（id 和文字相同）或 `{ id, label, sub? }`，最多 50 个。标题最长 80 字，正文最长 1000 字，按钮文字最长 12 字。
+
+---
+
+## 长连接：`net.pair` / `net.session`
+
+本体管理的 WebSocket。插件只能连**用户配对过**的服务器，每次连接（包括重连）都重新检查 `network` / `lan` 权限和 `@hosts`。
+
+```js
+if (!(await nk.net.pair('wss://sync.example.com'))) return;   // 第一次弹本体确认框，之后直接返回 true
+
+const ws = nk.net.session('wss://sync.example.com/v1/ws', { protocols: ['nk-sync.1'], headers: { Authorization: 'Bearer …' } });
+ws.onOpen = () => ws.send({ hello: nk.player.snapshot({ queue: false }) });   // 对象会转成 JSON
+ws.onMessage = (data, binary) => { … };                                       // binary 为 true 时 data 是 Base64
+ws.onClose = ({ code, reason, willRetry }) => { … };
+ws.onState = (state) => { … };   // connecting / open / reconnecting / suspended / closed
+ws.close();                       // 插件主动关闭后不再重连
+```
+
+**配对**：按「协议 + 主机 + 端口」记，`https://` 和 `wss://` 算同一个（`ws://` 和 `http://` 同理）。确认框里写着服务器地址；地址没加密（`ws://` 且不在局域网）时额外提醒。配对记录在插件详情页「已配对的服务器」里，用户可以逐个解除；插件也可以调 `nk.net.unpair(url)`（不给地址就全部解除）。解除后这个服务器上的连接立刻断开。删除插件时配对记录一起删掉。
+
+**重连**：断线后按 1、2、4……最长 60 秒（带一点随机）退避重连，连上后计数清零。服务器用 **4000–4999** 关闭表示「别再连」（比如令牌失效）；`reconnect: false` 时也不重连。插件收到 `onClose` 时看 `willRetry` 就知道会不会再连。
+
+**前后台**：App 在前台、或正在放歌时保持连接；手机切到后台且没在放歌，30 秒后本体主动以 1001 断开（服务器上显示离线），状态变成 `suspended`，回到前台或开始放歌时自动重连。桌面端一直算前台。
+
+**断开时机**：插件被停用、删除、因空闲被回收（有长连接的插件不做空闲回收）、收回 `network` 或 `lan` 权限、解除配对。
+
+**限制**：每个插件最多 4 个连接；单条消息最大 1 MB（超出的收到时丢掉，发送时报错）；30 秒一次 ping；不跟随重定向。`send` 在没连上时返回 `false`，不排队。
+

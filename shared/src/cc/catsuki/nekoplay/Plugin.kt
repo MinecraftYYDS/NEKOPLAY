@@ -190,6 +190,7 @@ class JsSource(val file: File) {
      * 后台可能正好在把网络结果交回脚本（evaluate 中途），不拿锁就销毁会让原生层崩溃。
      */
     fun close(): kotlinx.coroutines.Job {
+        PluginSessions.closeAll(id); HostAsk.dropAll(id)
         scope.coroutineContext.cancelChildren(); synchronized(timers) { timers.clear() }
         return closer.launch {
             lock.withLock {

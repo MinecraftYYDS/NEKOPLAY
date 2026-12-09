@@ -62,12 +62,13 @@ object PluginPerms {
     /** 用户看过（确认过或收回过）的权限：更新时只问没看过的 */
     fun seen(id: String): Set<String> = prefs.getStringSet("s_$id", null) ?: granted(id) ?: emptySet()
     fun record(id: String, granted: Set<String>, seen: Set<String>) { prefs.edit().putStringSet("g_$id", granted).putStringSet("s_$id", seen + granted).apply() }
-    fun forget(id: String) { prefs.edit().remove("g_$id").remove("s_$id").apply() }
+    fun forget(id: String) { prefs.edit().remove("g_$id").remove("s_$id").apply(); PluginSessions.forget(id) }
     fun set(id: String, perm: String, on: Boolean) {
         val g = granted(id) ?: emptySet()
         record(id, if (on) g + perm else g - perm, seen(id) + perm)
         if (!on && perm == "overlay") PluginExtV4.releaseDeskStyles(id)
         if (!on && perm == "lan.serve") Plat.impl.lan?.stop(id, null)
+        if (!on && (perm == "network" || perm == "lan")) PluginSessions.closeAll(id)
     }
 
     /** 安装 / 更新前要用户确认的权限：声明了、中高风险、用户还没看过的 */
