@@ -32,9 +32,9 @@ object PluginBridge {
         "settings.when", "settings.color", "settings.text", "settings.desklyric", "settings.button",
     )
     /** 平台支持了才有的能力 */
-    fun features(): List<String> = FEATURES + (if (Plat.impl.lan != null) listOf("lan.serve", "lan.discover") else emptyList())
+    fun features(): List<String> = FEATURES + PluginBase.FEATURES + (if (Plat.impl.lan != null) listOf("lan.serve", "lan.discover") else emptyList())
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
-    val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
+    val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onPlayerChange" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
     fun hookAllowed(s: JsSource, fn: String) = HOOK_PERMS[fn]?.let { s.allowed(it) } ?: true
 
     /** 插件挂到界面上的入口（侧栏 / 曲库列表、主页快捷入口），点了打开插件页面并带上 route */

@@ -100,6 +100,7 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 | 界面 | `ui.toast`、`ui.open`、`ui.openUrl`、`ui.refresh`、`page.route` |
 | 挂载点 | `entries.nav`、`entries.home`、`actions.track`、`menu.track`（菜单项定位 / 按来源显示 / 隐藏内置项） |
 | 局域网 | `lan.serve`、`lan.discover`（只有桌面端有，见「局域网投放」） |
+| 底座（多设备） | `player.snapshot`、`events.player`、`player.mode`、`player.resolveTrack`、`player.handoff`、`events.on`，见 [插件底座接口](plugin-api-base.md) |
 | 事件 | `events.track`、`events.play`、`events.like` |
 | 页面控件 | `nodes.switch`、`nodes.slider`、`nodes.select`、`nodes.input`、`nodes.image`、`nodes.item`、`nodes.progress`、`nodes.tracks` |
 | 其它 | `timer`、`lyric.transform`、`crypto.sha`、`crypto.hmac`、`ui.copy`、`net.hosts`、`perms.query` |
@@ -191,7 +192,7 @@ nk.registerFeature({
 - 第一次开地址时本体才开端口（Windows 可能弹防火墙询问，要允许「专用网络」），全部收回后关掉。
 - `discover` 每块局域网网卡各发一次 `M-SEARCH`，`st` 默认 `ssdp:all`，`timeout` 300–6000 毫秒（默认 2500）；只返回 `location` 是局域网地址的设备。
 
-**事件**（在注册对象里导出同名函数即可）：`onTrackChange(track)`、`onPlayState({ playing, id })`（需要 `player.read`）、`onLikeChange({ ...track, liked })`（需要 `library.read`）。
+**事件**（在注册对象里导出同名函数即可，也可以用 `nk.on(事件, 函数)` 订阅）：`onTrackChange(track)`、`onPlayState({ playing, id })`、`onPlayerChange({ rev, changes, snapshot })`（需要 `player.read`）、`onLikeChange({ ...track, liked })`（需要 `library.read`）。播放快照、跨设备曲目引用和播放接力见 [插件底座接口](plugin-api-base.md)。
 
 ---
 
@@ -215,6 +216,7 @@ nk.registerFeature({
 | `playlist(id)` / `album(id)` / `artist(id)` / `artistAlbums(id, page)` | 歌单、专辑、歌手详情 |
 | `toplists()` / `newAlbums()` / `newSongs()` / `daily()` / `fm()` / `recPlaylists()` / `square(cat, page)` | 首页与发现模块 |
 | `comments(id, page)` / `commentFloor(...)` / `commentLike(...)` / `commentPost(...)` | 评论与楼中楼互动 |
+| `track(id)` | 单曲信息（可选）：返回曲目对象；没有这首返回 `null`，要登录返回 `{ error: 'login' }`。跨设备接力时本体用它确认歌曲存在，见 [插件底座接口](plugin-api-base.md) |
 | `songWiki(id)` | 歌曲百科（可选）：返回 `{items: [{title, values?: [string], text?}], url?}`。`values` 是短值（曲风、语种、BPM…），`text` 是长文字（简介）；`url` 是完整百科网页。实现了就会在歌曲菜单里出现「音乐百科」 |
 | `account()` / `user(uid)` / `myPlaylists()` / `like(id, on)` / `signin()` | 账号、主页、收藏与签到。`account()` 返回 `{uid, name, avatar}` 表示登录着，返回 `null` 表示**没登录**；**抛错**表示这次没查成（网络、风控），宿主会继续显示上次的账号和歌单并自动重试，所以登录失效要返回 `null`，不要抛错 |
 | `loginModes()` / `loginQr(mode)` / `loginCheck(key)` / `loginWeb(opt)` / `loginWebDone(url, cookie?)` / `setCookie(raw)` / `logout()` | 扫码 / 内嵌网页（支持地址拦截 `done` 或自动捕获 `cookieUrl` + `cookieMatch` + `clearCookie`）/ Cookie 通用登录 |

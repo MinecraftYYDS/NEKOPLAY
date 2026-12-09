@@ -57,6 +57,7 @@ object Plugins {
         off = prefs.getStringSet("off", null) ?: emptySet()
         list.value = (dir.listFiles() ?: emptyArray()).filter { it.extension == "js" }.sortedBy { it.name }.map { JsSource(it) }
         loaded = true; bump()
+        PlayerSnapshot.start()
         // 老版本装的插件没有授予记录：按「声明的都授予、都看过」迁移，之后更新只问新增的权限
         list.value.forEach { if (PluginPerms.granted(it.id) == null) PluginPerms.record(it.id, it.declared, it.declared) }
         // 按需启动：已有 caps 缓存的插件不立即创建 QuickJS；首次安装的插件后台跑一次拿 caps；5 分钟未用自动释放

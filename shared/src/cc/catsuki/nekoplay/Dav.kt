@@ -32,6 +32,13 @@ object DavMusic {
 
     class Entry(val name: String, val path: String, val dir: Boolean, val size: Long)
 
+    /** 跨设备曲目引用里的曲库标识（#55）：服务器主机名 + 起始路径的摘要，不含账号密码；没配置时为空 */
+    fun libraryId(): String = if (!ready) "" else Sha.hex(Sha.hash("sha256", ((NetAddr.host(url) ?: "") + root).encodeToByteArray())).take(16)
+    /** 文件还在不在：true / false；连不上或服务器不回答时为 null */
+    suspend fun exists(path: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { SourceApi.http.newCall(req(path).head().build()).execute().use { r -> if (r.isSuccessful) true else if (r.code == 404 || r.code == 410) false else null } }.getOrNull()
+    }
+
     private fun req(path: String) = Request.Builder().url(origin + path).apply { if (user.isNotEmpty()) header("Authorization", Credentials.basic(user, pass, Charsets.UTF_8)) }
 
     /** 列出一个文件夹：子文件夹在前，只留音乐文件 */

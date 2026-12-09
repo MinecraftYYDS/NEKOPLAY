@@ -91,7 +91,7 @@ class JsSource(val file: File) {
             "profile" in caps && "stream" !in caps -> PluginKind.MOTION
             "render" in caps && "stream" !in caps -> PluginKind.PAGE
             featureSlot.isNotEmpty() || (caps.isNotEmpty() && "stream" !in caps && "search" !in caps &&
-                listOf("manifest", "config", "onTrackChange", "onPlayState", "transformLyric", "action").any { it in caps }) -> PluginKind.FEATURE
+                listOf("manifest", "config", "onTrackChange", "onPlayState", "onPlayerChange", "transformLyric", "action").any { it in caps }) -> PluginKind.FEATURE
             else -> PluginKind.SOURCE
         }
     }
@@ -128,6 +128,8 @@ class JsSource(val file: File) {
     var error by mutableStateOf<String?>(null); private set
     val isRunning get() = js != null
     fun has(cap: String) = cap in caps
+    /** 运行中用 nk.on 订阅的事件也算插件能接的（不写进缓存：下次启动时脚本会重新订阅） */
+    internal fun addCap(c: String) { if (c.isNotEmpty() && c !in caps) caps = caps + c }
     /** 是否支持任意登录方式（扫码 / 网页 / Cookie） */
     val canLogin: Boolean get() = has("loginQr") || has("loginWeb") || has("setCookie")
     suspend fun start(): Boolean = lock.withLock {
@@ -138,9 +140,11 @@ class JsSource(val file: File) {
             q.memoryLimit = MEMORY_LIMIT
             installHost(q)
             PluginBridge.install(this, q)
+            PluginBase.install(this, q)
             watch(q)
             runJs(q, prelude(), "prelude.js")
             runJs(q, PluginBridge.prelude, "prelude3.js")
+            runJs(q, PluginBase.prelude, "prelude5.js")
             runJs(q, file.readText(), file.name)
             val c = JSONArray(runJs(q, "__caps()", "caps.js") as String).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
             val m = runJs(q, "__media()", "media.js") as String

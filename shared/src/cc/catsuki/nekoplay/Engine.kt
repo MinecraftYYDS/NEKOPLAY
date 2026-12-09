@@ -37,6 +37,8 @@ object Engine {
     val position = MutableStateFlow(0L)
     val buffered = MutableStateFlow(0L)
     val error = MutableStateFlow<String?>(null)
+    /** 每次跳进度加一（插件的播放快照靠它判断「拖了进度」，#55） */
+    val seekRev = MutableStateFlow(0L)
     /** 真实音质参数（开始出声后从解码器读） */
     val info = MutableStateFlow<AudioInfo?>(null)
     private var localKbps = 0
@@ -281,6 +283,16 @@ object Engine {
         if (!opened) pendingStartMs = t
         else if (!audio.idle) audio.seek(t)
         position.value = t
+        seekRev.value++
+    }
+    /** 新歌已经打开、不在缓冲：接力时据此确认「准备好了」 */
+    val ready: Boolean get() = opened && !state.value.loading
+    /** 接力用（#55）：换好队列、进度和模式但不出声，打开后 [ready] 变成 true */
+    fun prepare(list: List<Track>, start: Int, startMs: Long, mode: Mode? = null) {
+        if (list.isEmpty()) return
+        errStreak = 0; EngineHistory.clear(); dropNext(); error.value = null
+        state.value = state.value.copy(fm = false, queue = list, index = start.coerceIn(0, list.lastIndex), mode = mode ?: state.value.mode)
+        load(state.value.index, false, startMs)
     }
 
     // ---------- 私人 FM ----------
@@ -324,11 +336,12 @@ object Engine {
         if (state.value.mode == Mode.LOOP_ONE) { seek(0); audio.play() } else next()
     }
 
-    fun cycleMode() {
+    fun cycleMode() = setMode(Mode.entries[(state.value.mode.ordinal + 1) % 3])
+    fun setMode(m: Mode) {
+        if (m == state.value.mode) return
         dropNext()
-        val nextMode = Mode.entries[(state.value.mode.ordinal + 1) % 3]
-        if (nextMode != Mode.SHUFFLE) EngineHistory.clear()
-        state.value = state.value.copy(mode = nextMode)
+        if (m != Mode.SHUFFLE) EngineHistory.clear()
+        state.value = state.value.copy(mode = m)
     }
 
     fun removeAt(i: Int) { dropNext();
