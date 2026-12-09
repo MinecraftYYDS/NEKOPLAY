@@ -121,6 +121,7 @@ class DesktopPlat : PlatImpl {
 
     // 内嵌网页（插件网页登录）：Windows x64 使用 WebView2，Linux 使用 JavaFX WebView；有原生扫码的插件桌面端仍优先扫码
     override val hasWebView get() = DesktopWebView.available || FxWebView.available
+    override val sourceSessionVault: SourceSessionVault? by lazy { desktopSourceSessionVault() }
     @Composable override fun WebPage(
         url: String,
         modifier: Modifier,
@@ -130,8 +131,10 @@ class DesktopPlat : PlatImpl {
         cookieUrl: String?,
         clearCookie: String?,
         onCookie: (String) -> Unit,
+        isolated: Boolean,
         intercept: (String) -> Boolean,
     ) {
+        if (isolated) return
         if (DesktopWebView.available) DesktopWebPage(url, modifier, stopOn, cookieUrl, clearCookie, onCookie, onInfo, intercept)
         else FxWebPage(url, modifier, desktopUa, stopOn, cookieUrl, clearCookie, onCookie, onInfo, intercept)
     }

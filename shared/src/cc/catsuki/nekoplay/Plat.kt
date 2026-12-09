@@ -59,6 +59,11 @@ interface Audio {
     var listener: Listener?
     /** url 为空表示读本地缓存（cacheKey 对应的那份）；meta 给通知栏 / 系统媒体控制用 */
     fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track)
+    /** Open a network stream without writing it to the offline audio cache. */
+    fun openOnline(url: String, startMs: Long, autoplay: Boolean, meta: Track) {
+        throw SourceError("此播放内核不支持仅在线取流")
+    }
+    fun clearOnline() = pause()
     fun play()
     fun pause()
     fun seek(ms: Long)
@@ -150,9 +155,12 @@ interface PlatImpl {
         cookieUrl: String? = null,
         clearCookie: String? = null,
         onCookie: (String) -> Unit = {},
+        isolated: Boolean = false,
         intercept: (String) -> Boolean,
     ) {}
     val hasWebView: Boolean get() = false
+    val hasIsolatedWebView: Boolean get() = false
+    val sourceSessionVault: SourceSessionVault? get() = null
     /** 桌面版：本进程 CPU（%）和内存 RSS/WorkingSet（MB）；安卓返回 null（用 /proc） */
     fun cpuMem(): Pair<Float, Long>? = null
     /** 当前已用堆内存（MB）；不支持的平台返回 0 */

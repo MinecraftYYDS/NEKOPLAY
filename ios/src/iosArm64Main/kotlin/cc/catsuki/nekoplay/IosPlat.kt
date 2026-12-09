@@ -187,6 +187,8 @@ class IosPlat : PlatImpl {
     }
 
     override val hasWebView get() = true
+    override val hasIsolatedWebView get() = true
+    override val sourceSessionVault: SourceSessionVault get() = IosSourceSessionVault
     @Composable override fun WebPage(
         url: String,
         modifier: Modifier,
@@ -196,6 +198,7 @@ class IosPlat : PlatImpl {
         cookieUrl: String?,
         clearCookie: String?,
         onCookie: (String) -> Unit,
+        isolated: Boolean,
         intercept: (String) -> Boolean,
     ) {
         val cb by rememberUpdatedState(intercept)
@@ -234,6 +237,7 @@ class IosPlat : PlatImpl {
                 containerRef[0] = container
                 val cfg = platform.WebKit.WKWebViewConfiguration().apply {
                     preferences.javaScriptCanOpenWindowsAutomatically = true
+                    if (isolated) websiteDataStore = platform.WebKit.WKWebsiteDataStore.nonPersistentDataStore()
                 }
                 val w = platform.WebKit.WKWebView(frame = container.bounds, configuration = cfg).apply {
                     autoresizingMask = UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight

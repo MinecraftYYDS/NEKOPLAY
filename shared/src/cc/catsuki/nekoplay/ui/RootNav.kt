@@ -221,7 +221,7 @@ import kotlinx.coroutines.launch
                 is Page.SetSub -> SettingsPage(page.sec)
                 Page.Feats -> FeaturesPage()
                 Page.PluginMgr -> PluginsPage()
-                is Page.PluginLogin -> PluginLoginPage(page.pid)
+                is Page.PluginLogin -> key(page) { PluginLoginPage(page.pid, page.slot, page.mode) }
                 Page.BtnLayout -> PlayerLayoutPage()
                 is Page.LyricCard -> LyricCardPage(page.t)
                 is Page.SongWiki -> SongWikiPage(page.t)

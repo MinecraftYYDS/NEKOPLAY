@@ -27,7 +27,7 @@ fun dispatchPluginExtAction(pid: String, action: String, nav: Nav? = null, overl
     if (PluginExtV4.runBuiltinCommand(action, pid, overlayId)) return
     extUiScope.launch {
         runCatching { Plugins.dispatchMenuAction(pid, action, payload) }
-            .onSuccess { r -> nav?.let { applyPluginResult(it, r) }; Plugins.bump() }
+            .onSuccess { r -> nav?.let { applyPluginResult(it, r, pid) }; Plugins.bump() }
             .onFailure { e -> nav?.let { it.toast = "${e.message}" } }
     }
 }

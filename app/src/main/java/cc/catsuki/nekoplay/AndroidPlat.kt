@@ -213,6 +213,9 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
         coil3.compose.AsyncImage(if (UiPref.lowMem) img(url, 256) else url, null, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 
     override val hasWebView get() = true
+    override val sourceSessionVault: SourceSessionVault by lazy { AndroidSourceSessionVault(ctx) }
+    override val hasIsolatedWebView get() = androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)
+    private var cleanedLoginProfiles = false
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     @Composable override fun WebPage(
         url: String,
@@ -223,6 +226,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
         cookieUrl: String?,
         clearCookie: String?,
         onCookie: (String) -> Unit,
+        isolated: Boolean,
         intercept: (String) -> Boolean,
     ) {
         val cb by rememberUpdatedState(intercept)
@@ -232,6 +236,11 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
         val mainRef = remember { arrayOfNulls<android.webkit.WebView>(1) }
         val containerRef = remember { arrayOfNulls<android.widget.FrameLayout>(1) }
         val popups = remember { ArrayList<android.webkit.WebView>() }
+        val profile = remember {
+            if (isolated) "nk-source-" + java.util.UUID.randomUUID() else null
+        }
+        fun cookies(view: android.webkit.WebView): android.webkit.CookieManager = if (profile == null) android.webkit.CookieManager.getInstance()
+            else androidx.webkit.WebViewCompat.getProfile(view).cookieManager
         var hasPopup by remember { mutableStateOf(false) }
         fun closePopup(w: android.webkit.WebView) {
             containerRef[0]?.removeView(w)
@@ -248,8 +257,9 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
             val target = cookieUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
             delay(800)
             while (true) {
-                val cm = android.webkit.CookieManager.getInstance()
-                val curUrl = mainRef[0]?.url?.takeIf { it.startsWith("http") }
+                val w = mainRef[0] ?: break
+                val cm = cookies(w)
+                val curUrl = mainRef[0]?.url?.takeIf { !isolated && it.startsWith("http") }
                 val ck1 = runCatching { cm.getCookie(target) }.getOrNull().orEmpty()
                 val ck2 = if (curUrl != null && curUrl != target) runCatching { cm.getCookie(curUrl) }.getOrNull().orEmpty() else ""
                 val merged = listOf(ck1, ck2).filter { it.isNotBlank() }.joinToString("; ")
@@ -258,6 +268,16 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
             }
         }
         fun setupSettings(w: android.webkit.WebView) {
+            if (profile != null) {
+                if (!cleanedLoginProfiles) {
+                    val store = androidx.webkit.ProfileStore.getInstance()
+                    store.allProfileNames.filter { it.startsWith("nk-source-") }.forEach { runCatching { store.deleteProfile(it) } }
+                    cleanedLoginProfiles = true
+                }
+                androidx.webkit.WebViewCompat.setProfile(w, profile)
+                w.settings.allowFileAccess = false
+                w.settings.allowContentAccess = false
+            }
             w.layoutParams = android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -269,11 +289,11 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
             w.settings.setSupportMultipleWindows(true)
             w.settings.loadWithOverviewMode = true
             w.settings.useWideViewPort = true
-            w.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            w.settings.mixedContentMode = if (isolated) android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                else android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             w.settings.userAgentString = if (desktopUa) DESKTOP_UA else MOBILE_UA
-            val cm = android.webkit.CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            cm.setAcceptThirdPartyCookies(w, true)
+            cookies(w).setAcceptCookie(true)
+            if (!isolated) cookies(w).setAcceptThirdPartyCookies(w, true)
         }
         fun makeChrome(ctx: Context, container: android.widget.FrameLayout): android.webkit.WebChromeClient = object : android.webkit.WebChromeClient() {
             override fun onProgressChanged(v: android.webkit.WebView, p: Int) {
@@ -287,13 +307,13 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
                     webViewClient = object : android.webkit.WebViewClient() {
                         override fun shouldOverrideUrlLoading(v: android.webkit.WebView, r: android.webkit.WebResourceRequest): Boolean {
                             val u = r.url.toString()
-                            return if (u.startsWith("http") || u.startsWith("about:")) false else r.isForMainFrame && cb(u)
+                            return if (!isolated && (u.startsWith("http") || u.startsWith("about:"))) false else r.isForMainFrame && cb(u)
                         }
                         override fun onPageFinished(v: android.webkit.WebView, pageUrl: String?) {
                             if (!cookieUrl.isNullOrBlank()) {
-                                val cm = android.webkit.CookieManager.getInstance()
+                                val cm = cookies(v)
                                 val ck = runCatching { cm.getCookie(cookieUrl) }.getOrNull()
-                                    ?: pageUrl?.let { runCatching { cm.getCookie(it) }.getOrNull() }
+                                    ?: pageUrl?.takeUnless { isolated }?.let { runCatching { cm.getCookie(it) }.getOrNull() }
                                 if (!ck.isNullOrBlank()) cookieCb(ck)
                             }
                         }
@@ -322,7 +342,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
                 val wv = android.webkit.WebView(ctx).apply {
                     setupSettings(this)
                     if (!clearCookie.isNullOrBlank() && !cookieUrl.isNullOrBlank()) {
-                        val cm = android.webkit.CookieManager.getInstance()
+                        val cm = cookies(this)
                         val host = android.net.Uri.parse(cookieUrl).host.orEmpty()
                         cm.setCookie(cookieUrl, "$clearCookie=; Max-Age=0; Path=/")
                         if (host.isNotEmpty()) cm.setCookie(cookieUrl, "$clearCookie=; Max-Age=0; Path=/; Domain=.$host")
@@ -333,7 +353,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
                         override fun shouldOverrideUrlLoading(v: android.webkit.WebView, r: android.webkit.WebResourceRequest): Boolean = r.isForMainFrame && cb(r.url.toString())
                         override fun onPageFinished(v: android.webkit.WebView, pageUrl: String?) {
                             if (!cookieUrl.isNullOrBlank()) {
-                                runCatching { android.webkit.CookieManager.getInstance().getCookie(cookieUrl) }
+                                runCatching { cookies(v).getCookie(cookieUrl) }
                                     .getOrNull()?.takeIf { it.isNotBlank() }?.let { cookieCb(it) }
                             }
                         }
@@ -352,11 +372,13 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
             val w = mainRef[0]
             if (w != null && loaded[0] != url) { loaded[0] = url; w.loadUrl(url) }
         }, onRelease = { container ->
+            if (profile != null) mainRef[0]?.let { runCatching { cookies(it).removeAllCookies(null) } }
             popups.toList().forEach { runCatching { container.removeView(it); it.destroy() } }
             popups.clear()
             mainRef[0]?.let { runCatching { container.removeView(it); it.destroy() } }
             mainRef[0] = null
             containerRef[0] = null
+            if (profile != null) runCatching { androidx.webkit.ProfileStore.getInstance().deleteProfile(profile) }
         })
     }
 

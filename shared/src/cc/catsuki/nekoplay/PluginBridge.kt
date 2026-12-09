@@ -32,7 +32,8 @@ object PluginBridge {
         "settings.when", "settings.color", "settings.text", "settings.desklyric", "settings.button",
     )
     /** 平台支持了才有的能力 */
-    fun features(): List<String> = FEATURES + PluginBase.FEATURES + (if (Plat.impl.lan != null) listOf("lan.serve", "lan.discover") else emptyList())
+    fun features(): List<String> = FEATURES + PluginBase.FEATURES + SourceSessions.features +
+        (if (Plat.impl.lan != null) listOf("lan.serve", "lan.discover") else emptyList())
     /** 事件 / 钩子需要的权限：没有就收不到（插件拿不到你在听什么） */
     val HOOK_PERMS = mapOf("onTrackChange" to "player.read", "onPlayState" to "player.read", "onPlayerChange" to "player.read", "onLikeChange" to "library.read", "transformLyric" to "lyric")
     fun hookAllowed(s: JsSource, fn: String) = HOOK_PERMS[fn]?.let { s.allowed(it) } ?: true
@@ -71,7 +72,7 @@ object PluginBridge {
     fun menuHiddenOf(s: JsSource): Set<String> = s.contrib.optJSONObject("menu")?.optJSONArray("hide").strs().filter { it in TRACK_MENU_IDS }.toSet()
     fun menuHidden(): Set<String> = Plugins.enabled.flatMapTo(mutableSetOf()) { menuHiddenOf(it) }
     /** 已启用插件在某个位置的入口 / 动作（界面直接读，Plugins.rev 变了会重组） */
-    fun entries(where: String) = Plugins.enabledFeatures.flatMap { entriesOf(it) }.filter { where in it.where }
+    fun entries(where: String) = Plugins.enabled.filter { it.isFeature || SourceSessions.slot(it) != null }.flatMap { entriesOf(it) }.filter { where in it.where }
     fun actions(where: String) = Plugins.enabled.flatMap { actionsOf(it) }.filter { where in it.where }
 
     fun trackJson(t: Track): JSONObject = JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album)
@@ -112,6 +113,15 @@ object PluginBridge {
     internal fun install(s: JsSource, q: QuickJs) {
         q.define("__nk3") {
             function("features") { _ -> JSONArray(features()).toString() }
+            function("authStatus") { args ->
+                if (s.isolated) throw SourceError("独立会话回调不能查询其他会话")
+                val slot = args[1] as String
+                s.asyncStart((args[0] as Number).toLong()) {
+                    val status = SourceSessions.snapshot(s, slot).status
+                    JSONObject().put("state", status).put("web", Plat.impl.hasIsolatedWebView && status != "unsupported").toString()
+                }
+                null
+            }
             function("player") { args ->
                 val op = args[0] as String
                 val a = (args.getOrNull(1) as? String)?.let { JSONArray(it) } ?: JSONArray()
@@ -148,6 +158,7 @@ object PluginBridge {
                 }
             }
             function("ui") { args ->
+                if (s.isolated) return@function null
                 val kind = args[0] as String
                 val raw = (args.getOrNull(1) as? String).orEmpty()
                 val text = if (kind == "toast") raw.take(4000) else raw
@@ -182,6 +193,7 @@ object PluginBridge {
                 }
             }
             function("cmd") { args ->
+                if (s.isolated) return@function null
                 val cmd = args[0] as String
                 if (cmd.startsWith("player.")) need(s, "player.control")
                 if (cmd.startsWith("overlay.")) need(s, "overlay")
@@ -197,6 +209,11 @@ object PluginBridge {
           const P = (op, ...a) => { const r = __nk3.player(op, JSON.stringify(a)); return r == null ? null : JSON.parse(r); };
           const feats = JSON.parse(__nk3.features());
           nk.host.api = $API; nk.host.features = feats; nk.host.has = (f) => feats.indexOf(f) >= 0;
+          nk.auth = {
+            status: (slot) => __later(id => __nk3.authStatus(id, String(slot))).then(JSON.parse),
+            open: ({ slot, mode } = {}) => ({ auth: { op: 'open', slot, mode } }),
+            remove: (slot) => ({ auth: { op: 'remove', slot } }),
+          };
           nk.player = { state: () => P('state'), queue: () => P('queue'), play: () => P('play'), pause: () => P('pause'), toggle: () => P('toggle'),
             next: () => P('next'), prev: () => P('prev'), seek: (ms) => P('seek', ms),
             playTracks: (tracks, start, shuffle) => P('playTracks', tracks || [], start || 0, !!shuffle),

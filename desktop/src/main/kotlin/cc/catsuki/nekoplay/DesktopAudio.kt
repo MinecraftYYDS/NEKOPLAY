@@ -38,6 +38,7 @@ internal class MpvAudio : Audio {
         a.toInt() > 0 || b.toInt() >= 38
     }
     @Volatile private var failed = false
+    @Volatile private var onlineOnly = false
     private val loadErrors = ArrayList<String>()
     private val lib: Mpv? = run {
         val bundled = System.getProperty("compose.application.resources.dir")?.let { File(it) }
@@ -80,7 +81,7 @@ internal class MpvAudio : Audio {
                 val buf = str("paused-for-cache") == "yes"
                 if (!failed && System.currentTimeMillis() - openedAt > 4000 && str("idle-active") == "yes" && str("path").isNullOrEmpty()) {
                     failed = true; opened = false; playing = false
-                    val why = lastLogError()
+                    val why = if (onlineOnly) null else lastLogError()
                     java.awt.EventQueue.invokeLater { lastPlaying = false; listener?.onPlaying(false); listener?.onError("播放内核打不开这首歌" + (why?.let { "：$it" } ?: "") + "（日志：${logFile.absolutePath}）") }
                     continue
                 }
@@ -116,10 +117,24 @@ internal class MpvAudio : Audio {
         lib?.mpv_set_property_string(hh, "http-header-fields", mpvHeaderFields(hs))
     }
 
-    override fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track) {
+    override fun openOnline(url: String, startMs: Long, autoplay: Boolean, meta: Track) = openStream(url, startMs, autoplay, onlyOnline = true)
+    override fun clearOnline() {
+        opened = false; playing = false
+        cmd("stop")
+        listener?.onPlaying(false)
+    }
+
+    override fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track) = openStream(url, startMs, autoplay, onlyOnline = false)
+
+    private fun openStream(url: String?, startMs: Long, autoplay: Boolean, onlyOnline: Boolean) {
         if (lib == null || h == null) throw Exception("播放内核 libmpv 加载失败" + if (lib != null) "（mpv_create 失败）" else if (loadErrors.isNotEmpty()) "（可能被安全软件误删，请在保护历史中还原）：" + loadErrors.joinToString("；") else "（程序目录里没有找到 libmpv，可能被安全软件误删）")
         if (url == null) throw Exception("桌面版暂无本地缓存")
         val ll = lib; val hh = h
+        if (onlineOnly != onlyOnline) {
+            val log = if (onlyOnline) "" else logFile.absolutePath
+            check(ll.mpv_set_property_string(hh, "options/log-file", log) >= 0) { "无法切换播放日志" }
+            onlineOnly = onlyOnline
+        }
         ended = false; opened = true; failed = false; playing = false; resetState = true; pos = startMs; openedAt = System.currentTimeMillis()
         synchronized(rateLock) {
             if (lastSpeed != 1f || lastPitchLinked == true) {
@@ -133,8 +148,9 @@ internal class MpvAudio : Audio {
         applyStreamHeaders(url)
         lib.mpv_set_property_string(h, "pause", if (autoplay) "no" else "yes")
         val src = if (url.startsWith("file:")) File(java.net.URI(url)).absolutePath else url
-        if (newLoadfile) cmd("loadfile", src, "replace", "-1", "start=${startMs / 1000.0}")
-        else cmd("loadfile", src, "replace", "start=${startMs / 1000.0}")
+        val opts = "start=${startMs / 1000.0}" + if (onlyOnline) ",cache-on-disk=no" else ""
+        if (newLoadfile) cmd("loadfile", src, "replace", "-1", opts)
+        else cmd("loadfile", src, "replace", opts)
     }
     override fun queueNext(url: String?, cacheKey: String, meta: Track) {
         if (lib == null || h == null || url == null) return

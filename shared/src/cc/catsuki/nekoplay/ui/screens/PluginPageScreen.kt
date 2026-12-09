@@ -48,11 +48,12 @@ import org.json.JSONObject
     fun applyHostResult(r: JSONObject?) {
         if (r == null) return
         Plugins.bump()
-        applyPluginResult(nav, r)
+        applyPluginResult(nav, r, pid)
         if (r.optBoolean("refresh", true)) seq++
     }
 
-    LaunchedEffect(pid, route, seq, Plugins.rev, pluginRefresh[pid]) {
+    val sessions by SourceSessions.changes.collectAsState()
+    LaunchedEffect(pid, route, seq, Plugins.rev, pluginRefresh[pid], sessions) {
         loading = tree == null
         runCatching { Plugins.renderPage(pid, buildCtx()) }
             .onSuccess { tree = it; err = if (it == null) "插件未实现 render(ctx) 接口" else null }

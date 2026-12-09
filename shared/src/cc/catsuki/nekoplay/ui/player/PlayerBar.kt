@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.map
  * └────────────────────────────────────────────────────┘
  * 页面组件和手机版是同一套，只是摆放方式不同。
  */
+internal fun playbackArtist(artist: String, badge: String?) = if (badge == null) artist else "$badge · $artist"
+
 @Composable internal fun PlayerBar() {
     val nav = LocalNav.current
     val p = c
@@ -81,6 +83,7 @@ import kotlinx.coroutines.flow.map
                 Column(Modifier.weight(1f)) {
                     T(cur?.title ?: tr("还没有曲目"), 15, w = 800, lh = 1.3f)
                     T(cur?.artist ?: tr("选一首歌开始播放"), 12, p.s, lh = 1.3f, modifier = Modifier.press { if (cur != null) openArtists(nav, cur) })
+                    if (cur?.id == t?.id) st.playbackBadge?.let { T(it, 10, p.p, lines = 1) }
                 }
             }
         }

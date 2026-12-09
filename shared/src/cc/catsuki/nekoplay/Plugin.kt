@@ -44,13 +44,14 @@ enum class PluginKind(val id: String, val label: String) {
     METER("meter", "仪表插件"),
 }
 
-class JsSource(val file: File) {
+class JsSource(val file: File, internal val isolated: Boolean = false, private val script: String = file.readText()) {
+    internal fun isolatedCopy() = JsSource(file, isolated = true, script = script)
     /** 脚本开头注释里的信息：// @id xx  // @name xx  // @type source|feature|page|motion  // @version 1.0.0  // @minHost 0.6.8  // @permissions ... */
-    val meta: Map<String, String> = Regex("""^\s*//\s*@(\w+)\s+(.+)$""", RegexOption.MULTILINE).findAll(file.readText().take(4000))
+    val meta: Map<String, String> = Regex("""^\s*//\s*@(\w+)\s+(.+)$""", RegexOption.MULTILINE).findAll(script.take(4000))
         .associate { it.groupValues[1] to it.groupValues[2].trim() }
     /** 详情页长介绍：头注释里可以写多行 // @details …，按顺序拼成段落 */
     val details: String by lazy {
-        Regex("""^\s*//\s*@details\s+(.+)$""", RegexOption.MULTILINE).findAll(file.readText().take(8000)).joinToString("\n") { it.groupValues[1].trim() }
+        Regex("""^\s*//\s*@details\s+(.+)$""", RegexOption.MULTILINE).findAll(script.take(8000)).joinToString("\n") { it.groupValues[1].trim() }
     }
     val id: String get() = meta["id"] ?: file.nameWithoutExtension
     val name: String get() = meta["name"] ?: id
@@ -71,7 +72,8 @@ class JsSource(val file: File) {
     /** 用户授予的权限；老版本装的插件没有记录时按「声明的都授予」 */
     val granted: Set<String> get() = PluginPerms.granted(id) ?: declared
     /** 实际生效 = 声明 ∩ 授予；播放控制包含读取播放状态 */
-    fun allowed(p: String): Boolean = (p in declared && p in granted) || (p == "player.read" && allowed("player.control"))
+    fun allowed(p: String): Boolean = (!isolated || p == "network") &&
+        ((p in declared && p in granted) || (p == "player.read" && allowed("player.control")))
     val canNetwork: Boolean get() = allowed("network")
     val canLan: Boolean get() = allowed("lan")
     /** @hosts 网络白名单（空 = 不限公网域名） */
@@ -145,17 +147,19 @@ class JsSource(val file: File) {
             runJs(q, prelude(), "prelude.js")
             runJs(q, PluginBridge.prelude, "prelude3.js")
             runJs(q, PluginBase.prelude, "prelude5.js")
-            runJs(q, file.readText(), file.name)
+            runJs(q, script, file.name)
             val c = JSONArray(runJs(q, "__caps()", "caps.js") as String).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
             val m = runJs(q, "__media()", "media.js") as String
             val ct = runJs(q, "__contrib()", "contrib.js") as String
             caps = c; media = MediaHeaders.parse(m, allowLan = canLan); contrib = JSONObject(ct)
-            Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).putString(contribKey, ct).apply()
+            if (!isolated) Plat.prefs("plugins").edit().putStringSet(capsKey, c).putString(mediaKey, m).putString(contribKey, ct).apply()
             js = q; error = null
-            Plugins.bump()
+            if (!isolated) Plugins.bump()
             true
         } catch (e: Throwable) {
-            error = e.message ?: e.toString(); Debug.log("js:$id", 0, 0, "start", error ?: ""); false
+            error = if (isolated) "独立会话脚本加载失败" else e.message ?: e.toString()
+            if (!isolated) Debug.log("js:$id", 0, 0, "start", error ?: "")
+            false
         }
     }
 
@@ -190,7 +194,7 @@ class JsSource(val file: File) {
      * 后台可能正好在把网络结果交回脚本（evaluate 中途），不拿锁就销毁会让原生层崩溃。
      */
     fun close(): kotlinx.coroutines.Job {
-        PluginSessions.closeAll(id); HostAsk.dropAll(id)
+        if (!isolated) { PluginSessions.closeAll(id); HostAsk.dropAll(id) }
         scope.coroutineContext.cancelChildren(); synchronized(timers) { timers.clear() }
         return closer.launch {
             lock.withLock {
@@ -236,11 +240,11 @@ class JsSource(val file: File) {
         } catch (e: kotlinx.coroutines.CancellationException) { lock.withLock { waiting.remove(cid) }; throw e }
         catch (e: Throwable) { lock.withLock { waiting.remove(cid) }; false to (e.message ?: e.toString()) }
         if (!ok) {
-            val msg = (out ?: "").substringBefore("\n").removePrefix("Error: ")
-            if (Debug.on) Debug.log("js:$id.$fn", 0, System.currentTimeMillis() - t0, "error", Debug.redact(msg))
+            val msg = if (isolated) "独立会话请求失败" else (out ?: "").substringBefore("\n").removePrefix("Error: ")
+            if (!isolated && Debug.on) Debug.log("js:$id.$fn", 0, System.currentTimeMillis() - t0, "error", Debug.redact(msg))
             throw SourceError(msg)
         }
-        if (Debug.on) Debug.log("js:$id.$fn", 200, System.currentTimeMillis() - t0, "application/json", Debug.redact(out ?: "null"))
+        if (!isolated && Debug.on) Debug.log("js:$id.$fn", 200, System.currentTimeMillis() - t0, "application/json", Debug.redact(out ?: "null"))
         if (out == null || out == "null") return null
         return when (out.firstOrNull()) { '{' -> JSONObject(out); '[' -> JSONArray(out); else -> JSONArray("[$out]").opt(0) }
     }
@@ -261,11 +265,16 @@ class JsSource(val file: File) {
 
     // ---------------- 给脚本用的宿主接口 ----------------
     private val store by lazy { Plat.prefs("plugin_$id") }
+    private val transientStore = mutableMapOf<String, String>()
     /** 供原生设置页 / 浮窗数据绑定直接读写隔离存储（JSON 序列化值），不冷启动 QuickJS */
-    internal fun storeRaw(key: String): String? = store.getString(key, null)
+    internal fun storeRaw(key: String): String? = if (isolated) transientStore[key] else store.getString(key, null)
     internal fun writeStoreRaw(key: String, raw: String?) {
         if (key.length > 200) throw SourceError("存储键太长（上限 200 字符）")
         if (raw != null && raw.length > STORE_VALUE_MAX) throw SourceError("单个存储值太大（上限 ${STORE_VALUE_MAX shr 10}KB）")
+        if (isolated) {
+            if (raw == null) transientStore.remove(key) else transientStore[key] = raw
+            return
+        }
         store.edit().apply { if (raw == null) remove(key) else putString(key, raw) }.apply()
         PluginExtV4.bumpStore()
     }
@@ -284,7 +293,7 @@ class JsSource(val file: File) {
             function("get") { args -> storeRaw(args[0] as String) }
             function("set") { args -> writeStoreRaw(args[0] as String, args.getOrNull(1)?.toString()); null }
             function("lang") { _ -> I18n.active }
-            function("log") { args -> Debug.log("js:$id", 0, 0, "log", Debug.redact(args.joinToString(" "))); null }
+            function("log") { args -> if (!isolated) Debug.log("js:$id", 0, 0, "log", Debug.redact(args.joinToString(" "))); null }
         }
     }
 

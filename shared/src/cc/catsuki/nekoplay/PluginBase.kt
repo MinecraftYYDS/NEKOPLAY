@@ -39,6 +39,7 @@ object PluginBase {
                 }
             }
             function("session") { args ->
+                if (s.isolated) throw SourceError("独立会话回调不支持插件配对或长连接")
                 val op = args[0] as String
                 when (op) {
                     "open" -> PluginSessions.open(s, obj(args.getOrNull(1)))
@@ -51,6 +52,7 @@ object PluginBase {
                 }
             }
             function("async") { args ->
+                if (s.isolated) throw SourceError("独立会话回调不支持播放器和界面请求")
                 val rid = (args[0] as Number).toLong()
                 val op = args[1] as String
                 val o = obj(args.getOrNull(2))

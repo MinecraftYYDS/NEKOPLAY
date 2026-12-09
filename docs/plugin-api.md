@@ -93,6 +93,8 @@ NEKOPLAY 本体完全中立，不内置任何在线音源与重型特色扩展�
 
 `nk.host.has` 可查询的能力名（新能力会继续往后加）：
 
+音源的独立登录槽与仅在线取流见 [独立播放会话](plugin-source-sessions.md)。
+
 | 分类 | 能力名 |
 |---|---|
 | 播放 | `player.read`、`player.control` |

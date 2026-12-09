@@ -68,7 +68,7 @@ import androidx.compose.runtime.withFrameMillis
             .press { SharedHero.capture("now:${t.id}", t.cover, t.title, tag = "mini"); nav.lyrics = false; nav.player = true }.padding(start = 14.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(t.cover, 40.dp, t.title, modifier = Modifier.heroAnchor("now:${t.id}", t.cover, t.title, tag = "mini", priority = 2).geomReveal(t.id))
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { T(t.title, 15, w = 700, lh = 1.3f); T(t.artist, 12, p.s, lh = 1.3f) }
+            Column(Modifier.weight(1f)) { T(t.title, 15, w = 700, lh = 1.3f); T(playbackArtist(t.artist, st.playbackBadge), 12, p.s, lh = 1.3f) }
             Box(Modifier.size(40.dp, 48.dp).holdScrub(-1, enabled = !st.fm, haptic = true) { if (st.fm) { Engine.fmTrash(); nav.toast = "不再推荐这首" } else Engine.prev() }, contentAlignment = Alignment.Center) { NIcon(if (st.fm) NIcons.trash else NIcons.prev, 19.dp, if (ScrubController.dir < 0) p.p else p.k) }
             Box(Modifier.size(44.dp, 48.dp).press(haptic = true) { Engine.toggle() }, contentAlignment = Alignment.Center) { NIcon(if (st.playing) NIcons.pause else NIcons.play, 21.dp) }
             Box(Modifier.size(40.dp, 48.dp).holdScrub(1, haptic = true) { Engine.next() }, contentAlignment = Alignment.Center) { NIcon(NIcons.next, 19.dp, if (ScrubController.dir > 0) p.p else p.k) }
@@ -90,8 +90,6 @@ import androidx.compose.runtime.withFrameMillis
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-
-// ======================= 播放页（封面 ⇄ 歌词 共用一个舞台） =======================
 @Composable fun PlayerOverlay() {
     val nav = LocalNav.current
     val drag = remember { Animatable(0f) }
@@ -229,7 +227,8 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                             T(t.title, if (sh) 21 else 24, w = 800, lh = 1.25f, lines = if (sh) 1 else 2, modifier = Modifier.weight(1f).press(onLong = { copy(t.title, "歌名") }) {})
                             Row(Modifier.offset(x = 10.dp)) { SlotRow(false, "title", BtnCtx(t, st, showTr) { showTr = !showTr }, 0.dp) }
                         }
-                        T(t.artist, if (sh) 14 else 15, p.s, lh = 1.3f, lines = if (sh) 1 else 2, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) })
+                        T(playbackArtist(t.artist, st.playbackBadge), if (sh) 14 else 15, p.s, lh = 1.3f, lines = if (sh) 1 else 2,
+                            modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) })
                         // 点音质这一行可以换音质
                         val ainfo by Engine.info.collectAsState()
                         T(if (st.format.isEmpty()) SourceApi.LEVEL_LABELS[Engine.quality.coerceIn(0, 4)] + " ▾"
@@ -332,7 +331,8 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
                 Row(Modifier.width(cover).skinNode("player.title"), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         T(t.title, Fs.PAGE, w = 800, lh = 1.25f, lines = 2, modifier = Modifier.press(onLong = { copy(t.title, "歌名") }) {})
-                        T(t.artist, 15, p.s, lh = 1.3f, lines = 2, modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) })
+                        T(playbackArtist(t.artist, st.playbackBadge), 15, p.s, lh = 1.3f, lines = 2,
+                            modifier = Modifier.press(onLong = { copy(t.artist, "歌手") }) { openArtists(nav, t) })
                         val ainfo by Engine.info.collectAsState()
                         T(if (st.format.isEmpty()) SourceApi.LEVEL_LABELS[Engine.quality.coerceIn(0, 4)] + " ▾"
                           else (ainfo?.let { if (it.kbps == 0 && st.kbps > 0) it.copy(kbps = st.kbps) else it }?.line() ?: "${st.format.uppercase()}  ${if (st.format == "flac") "无损" else "有损"}${if (st.kbps > 0) " · ${st.kbps} kbps" else ""}") + "${if (st.cached) " · 缓存" else ""} ▾",

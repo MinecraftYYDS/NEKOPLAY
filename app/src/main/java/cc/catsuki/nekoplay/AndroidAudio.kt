@@ -40,6 +40,7 @@ class ExoAudio(private val c: Context) : Audio {
     private val cache = SimpleCache(File(c.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024), StandaloneDatabaseProvider(c))
     private val upstream: DataSource.Factory
     private val hlsFactory: HlsMediaSource.Factory
+    private val onlineFactory: DefaultMediaSourceFactory
     init {
         val lc = DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 25_000, 1_500, 4_000).setTargetBufferBytes(4 * 1024 * 1024).build()
         val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0").setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
@@ -54,6 +55,7 @@ class ExoAudio(private val c: Context) : Audio {
                 .withAdditionalHeaders(mapOf("Authorization" to "Basic " + android.util.Base64.encodeToString(android.net.Uri.decode(ui).toByteArray(), android.util.Base64.NO_WRAP)))
         }
         hlsFactory = HlsMediaSource.Factory(upstream)
+        onlineFactory = DefaultMediaSourceFactory(upstream)
         val ds = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // 音频处理链里插一个 TeeAudioProcessor 给仪表用；其余（变速、静音跳过）保持默认
         val rf = object : androidx.media3.exoplayer.DefaultRenderersFactory(c) {
@@ -96,12 +98,20 @@ class ExoAudio(private val c: Context) : Audio {
     private fun isHls(url: String?) = url != null && (url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) || ".m3u8" in url.lowercase())
     private fun artworkUri(cover: String?) = cover?.let { android.net.Uri.parse(MediaHeaders.resize(it, 512)) }
     override fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track) {
+        open(url, cacheKey, startMs, autoplay, meta, onlineOnly = false)
+    }
+    override fun openOnline(url: String, startMs: Long, autoplay: Boolean, meta: Track) =
+        open(url, "", startMs, autoplay, meta, onlineOnly = true)
+    override fun clearOnline() { exo.stop(); exo.clearMediaItems() }
+
+    private fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track, onlineOnly: Boolean) {
         val hls = isHls(url)
-        val item = item(url, cacheKey, meta, withCacheKey = !hls)
+        val item = item(url, cacheKey, meta, withCacheKey = !hls && !onlineOnly)
         when {
             url?.startsWith("file:") == true || url?.startsWith("content:") == true ->
                 exo.setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(c)).createMediaSource(item), startMs)
             hls -> exo.setMediaSource(hlsFactory.createMediaSource(item), startMs)
+            onlineOnly -> exo.setMediaSource(onlineFactory.createMediaSource(item), startMs)
             else -> exo.setMediaItem(item, startMs)
         }
         if (lastRateSpeed != 1f || lastRatePitch) { lastRateSpeed = 1f; lastRatePitch = false; runCatching { exo.playbackParameters = androidx.media3.common.PlaybackParameters.DEFAULT } }

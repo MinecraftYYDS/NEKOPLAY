@@ -80,7 +80,7 @@ sealed interface Page {
     data class SetSub(val sec: String) : Page
     data object Feats : Page
     data object PluginMgr : Page
-    data class PluginLogin(val pid: String) : Page
+    data class PluginLogin(val pid: String, val slot: String? = null, val mode: String? = null) : Page
     data object BtnLayout : Page
     data class LyricCard(val t: Track) : Page
     data class SongWiki(val t: Track) : Page

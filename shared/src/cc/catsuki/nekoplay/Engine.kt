@@ -24,6 +24,7 @@ data class PlayState(
     val format: String = "",
     val kbps: Int = 0,
     val cached: Boolean = false,
+    val playbackBadge: String? = null,
     val fm: Boolean = false, // 私人 FM：播到最后自动再要几首
     val want: Boolean = false, // 加载完要不要自动播放（加载中点暂停会改成 false）
 ) { val current: Track? get() = queue.getOrNull(index) }
@@ -44,6 +45,8 @@ object Engine {
     private var localKbps = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loadJob: Job? = null
+    private var borrowed: SourcePlayback.Borrowed? = null
+    private var retryOnline = false
     var quality by androidx.compose.runtime.mutableIntStateOf(3) // 默认无损，见 SourceApi.LEVELS（界面会跟着刷新）
     /** 用流量时的音质（-1 = 和 Wi-Fi 一样） */
     var qualityCell by androidx.compose.runtime.mutableIntStateOf(-1)
@@ -68,12 +71,10 @@ object Engine {
     fun changeGapless(v: Boolean) { gapless = v; prefs?.edit()?.putBoolean("gapless", v)?.apply(); if (!v) dropNext() }
     private var queuedIndex = -1
     private var queuedFmt = ""
-    /** 排好的下一首只能试听时的提示，接上时再显示 */
     private var queuedTrial: String? = null
     private var queuing = false
     /** 每次撤掉排队都 +1：取地址途中队列 / 模式变了，回来时作废，不把过期的下一首排进去 */
     private var queueGen = 0
-    /** 测试用：现在排在播放器里的下一首是队列里的第几首（-1 = 没排） */
     internal val queuedNextIndex: Int get() = queuedIndex
     /** 快播完时（剩 12 秒）把下一首排到播放器里（internal 只为让属性测试直接触发） */
     internal fun maybeQueueNext() {
@@ -95,7 +96,12 @@ object Engine {
                     nt.src != null -> { audio.queueNext(srcUrl(nt.src), "loc_${nt.id}", nt); queuedFmt = nt.src.substringAfterLast('.', "").lowercase() }
                     dl != null -> { audio.queueNext(dl.toURI().toString(), "dl_${nt.id}", nt); queuedFmt = dl.extension.lowercase() }
                     hit != null && !Plat.isDesktop -> { audio.queueNext(null, cacheKey(nt.id, hit.first), nt); queuedFmt = hit.second }
-                    else -> { val st = SourceApi.stream(nt.id, q); audio.queueNext(st.url, cacheKey(nt.id, st.level), nt); queuedFmt = st.format; queuedTrial = st.trial; prefs?.edit()?.putString("fmt_${cacheKey(nt.id, st.level)}", st.format)?.apply() }
+                    else -> {
+                        val next = SourcePlayback.resolve(nt.id, q, MediaPurpose.PRELOAD)
+                        if (gen != queueGen || state.value.current?.id != cur.id) return@launch
+                        val stream = EngineOnline.queue(audio, prefs, nt, next) ?: return@launch
+                        queuedFmt = stream.format; queuedTrial = stream.trial
+                    }
                 }
                 if (gen == queueGen && state.value.current?.id == cur.id) queuedIndex = ni else audio.clearNext()
             } catch (_: Exception) { } finally { queuing = false }
@@ -112,7 +118,8 @@ object Engine {
         val t = s.queue[ni]
         reportId = t.id
         if (SourceApi.loggedIn) scope.launch { SourceApi.scrobbleStart(t.id) }
-        state.value = s.copy(index = ni, loading = false, format = queuedFmt, kbps = 0, cached = false)
+        borrowed = null; retryOnline = false
+        state.value = s.copy(index = ni, loading = false, format = queuedFmt, kbps = 0, cached = false, playbackBadge = null)
         position.value = 0; info.value = null; localKbps = 0
         Store.addRecent(t); Store.saveQueue(s.queue, ni, 0)
         queuedTrial?.let { error.value = it }; queuedTrial = null
@@ -120,7 +127,10 @@ object Engine {
         prefetchNext()   // 预热再下一首的播放地址
     }
     fun fadePause() = fade.fadePause()
-    fun fadePlay() = fade.fadePlay()
+    fun fadePlay() {
+        val s = state.value
+        if (retryOnline || borrowed?.current() == false) load(s.index, true, position.value) else fade.fadePlay()
+    }
     private fun startRampIn() = fade.startRampIn()
 
     fun init() {
@@ -129,6 +139,11 @@ object Engine {
         qualityCell = prefs!!.getInt("qCell", -1)
         fade.load(prefs)
         gapless = prefs!!.getBoolean("gapless", true)
+        scope.launch {
+            SourceSessions.changes.collect {
+                if (borrowed?.current() == false) load(state.value.index, audio.isPlaying && state.value.want, position.value)
+            }
+        }
         audio.listener = object : Audio.Listener {
             override fun onPlaying(p: Boolean) {
                 state.value = state.value.copy(playing = p)
@@ -176,7 +191,6 @@ object Engine {
         Store.restoreQueue()?.let { (q, i, pos) -> state.value = state.value.copy(queue = q, index = i); load(i, false, pos) }
     }
 
-    /** 把播放器进度同步到界面。新歌还没打开（opened = false）时播放器里是上一首的残留进度，不能读（#1） */
     internal fun pollPosition() {
         if (!audio.idle && opened) { val p = audio.position; if (position.value != p) position.value = p }
     }
@@ -218,10 +232,11 @@ object Engine {
         if (autoplay && SourceApi.loggedIn && !t.local) scope.launch { SourceApi.scrobbleStart(t.id) }
         dropNext()
         val safeStart = startMs.coerceAtLeast(0L)
-        state.value = state.value.copy(index = i, loading = true, format = "", kbps = 0, want = autoplay)
+        if (borrowed != null) audio.clearOnline() else audio.pause()
+        borrowed = null; retryOnline = false
+        state.value = state.value.copy(index = i, loading = true, format = "", kbps = 0, want = autoplay, playbackBadge = null)
         opened = false
         pendingStartMs = safeStart
-        audio.pause() // 换歌时先停掉上一首，避免取地址期间旧歌还在响
         info.value = null; localKbps = 0
         position.value = safeStart
         Store.addRecent(t)
@@ -245,11 +260,14 @@ object Engine {
                     audio.open(null, cacheKey(t.id, hit.first), startAt, state.value.want, t); opened = true
                     state.value = state.value.copy(loading = false, format = hit.second, kbps = 0, cached = true)
                 } else {
-                    val s = SourceApi.stream(t.id, q)
-                    s.trial?.let { error.value = it }   // 只能放试听：轮到这首真正播放时才提示
-                    audio.open(s.url, cacheKey(t.id, s.level), startAt, state.value.want, t); opened = true
-                    prefs?.edit()?.putString("fmt_${cacheKey(t.id, s.level)}", s.format)?.apply()
-                    state.value = state.value.copy(loading = false, format = s.format, kbps = s.kbps, cached = false)
+                    val purpose = if (autoplay) MediaPurpose.PLAYBACK else MediaPurpose.PRELOAD
+                    val result = SourcePlayback.resolve(t.id, q, purpose)
+                    retryOnline = !autoplay && result.restricted
+                    val active = EngineOnline.open(audio, prefs, t, result, startAt, state.value.want)
+                    val stream = active.requireStream()
+                    stream.trial?.let { error.value = it }
+                    borrowed = active.borrowed; opened = true
+                    state.value = state.value.copy(loading = false, format = stream.format, kbps = stream.kbps, cached = false, playbackBadge = borrowed?.badge)
                 }
                 position.value = startAt
                 Plugins.emitEvent("onTrackChange", PluginBridge.trackJson(t))
@@ -285,7 +303,6 @@ object Engine {
         position.value = t
         seekRev.value++
     }
-    /** 新歌已经打开、不在缓冲：接力时据此确认「准备好了」 */
     val ready: Boolean get() = opened && !state.value.loading
     /** 接力用（#55）：换好队列、进度和模式但不出声，打开后 [ready] 变成 true */
     fun prepare(list: List<Track>, start: Int, startMs: Long, mode: Mode? = null) {
@@ -333,7 +350,9 @@ object Engine {
     private fun onEnded() {
         // 定时关闭：停在这里，顺手把下一首准备好（不自动播）
         if (Sleep.stopAtEnd()) { val s = state.value; if (s.mode != Mode.LOOP_ONE && s.queue.size > 1 && !s.fm) load((s.index + 1) % s.queue.size, false) else seek(0); return }
-        if (state.value.mode == Mode.LOOP_ONE) { seek(0); audio.play() } else next()
+        if (state.value.mode != Mode.LOOP_ONE) next()
+        else if (borrowed?.current() == false) load(state.value.index, true)
+        else { seek(0); audio.play() }
     }
 
     fun cycleMode() = setMode(Mode.entries[(state.value.mode.ordinal + 1) % 3])
@@ -371,12 +390,7 @@ object Engine {
     private var prefs: KV? = null
     private fun cacheKey(id: String, level: String) = EngineCache.key(id, level)
     private fun cachedLevel(id: String): Pair<String, String>? = EngineCache.cachedLevel(id, q, audio, prefs)
-    private fun prefetchNext() {
-        val s = state.value
-        if (s.mode == Mode.SHUFFLE || s.queue.size < 2) return
-        val n = s.queue[(s.index + 1) % s.queue.size]
-        scope.launch { runCatching { if (cachedLevel(n.id) == null) SourceApi.stream(n.id, q) } }
-    }
+    private fun prefetchNext() = EngineOnline.prefetch(scope, state.value, q, ::cachedLevel)
     fun cacheBytes(): Long = runCatching { audio.cacheBytes() }.getOrDefault(0)
     fun clearCache() { runCatching { audio.clearCache() } }
     fun changeQuality(q: Int) { quality = q; prefs?.edit()?.putInt("q2", q)?.apply(); if (state.value.current != null) load(state.value.index, audio.isPlaying, audio.position) }

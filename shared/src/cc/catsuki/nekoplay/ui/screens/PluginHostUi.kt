@@ -28,11 +28,32 @@ fun openPluginTarget(nav: Nav, target: String) {
 }
 
 /** 插件 onAction / action 的返回值：{ toast?, open?, reloadLyrics? } */
-fun applyPluginResult(nav: Nav, r: JSONObject?) {
+fun applyPluginResult(nav: Nav, r: JSONObject?, pid: String? = null) {
     if (r == null) return
     r.optString("toast").ifEmpty { r.optString("message") }.takeIf { it.isNotEmpty() }?.let { nav.toast = it }
     if (r.optBoolean("reloadLyrics")) LyricCache.clear()
     r.optString("open").takeIf { it.isNotEmpty() }?.let { openPluginTarget(nav, it) }
+    val auth = r.optJSONObject("auth") ?: return
+    val source = pid?.let { Plugins.get(it) }?.takeIf { Plugins.on(it.id) } ?: return
+    val slot = SourceSessions.slot(source)?.takeIf { it == auth.optString("slot") } ?: return
+    when (auth.optString("op")) {
+        "open" -> {
+            nav.player = false
+            nav.push(Page.PluginLogin(source.id, slot, auth.optString("mode").ifEmpty { null }))
+        }
+        "remove" -> nav.sheet = SheetSpec("移除独立播放会话？", source.name, listOf(
+            SheetItem("移除", danger = true) {
+                uiScope.launch {
+                    try {
+                        if (SourceSessions.remove(source, slot)) {
+                            nav.toast = "已移除独立播放会话"
+                            Plugins.bump()
+                        }
+                    } catch (_: Exception) { nav.toast = "无法移除独立播放会话" }
+                }
+            },
+        ))
+    }
 }
 
 /** 菜单里的插件动作：调插件 onAction(id, { track }) */

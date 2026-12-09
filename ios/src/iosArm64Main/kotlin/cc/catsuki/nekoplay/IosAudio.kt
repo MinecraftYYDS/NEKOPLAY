@@ -76,15 +76,15 @@ class IosAudio(cacheRoot: File) : Audio {
     private fun cachedFile(key: String): File? { val h = hash(key) + "."; return dir.listFiles()?.firstOrNull { it.name.startsWith(h) && !it.name.endsWith(".part") } }
     private fun extOf(url: String) = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase().takeIf { it in setOf("flac", "mp3", "m4a", "aac", "mp4", "wav") }
 
-    private fun itemFor(url: String?, key: String): AVPlayerItem? {
-        val f = cachedFile(key)
+    private fun itemFor(url: String?, key: String?): AVPlayerItem? {
+        val f = key?.let(::cachedFile)
         val u = when {
             f != null -> NSURL.fileURLWithPath(f.path)
             url == null -> return null
             url.startsWith("/") -> NSURL.fileURLWithPath(url)
             else -> NSURL.URLWithString(url) ?: return null
         }
-        if (f == null && url != null && url.startsWith("http")) fetch(url, key)
+        if (key != null && f == null && url != null && url.startsWith("http")) fetch(url, key)
         if (f == null && url != null && url.startsWith("http")) {
             val auth = basicOf(url)
             val targetUrl = auth?.first ?: url
@@ -141,8 +141,14 @@ class IosAudio(cacheRoot: File) : Audio {
         for (f in files.sortedBy { it.lastModified() }) { total -= f.length(); f.delete(); if (total <= 900L * 1024 * 1024) break }
     }
 
-    override fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track) {
-        val item = itemFor(url, cacheKey)
+    override fun openOnline(url: String, startMs: Long, autoplay: Boolean, meta: Track) =
+        openItem(itemFor(url, null), startMs, autoplay, meta)
+    override fun clearOnline() { player.pause(); player.removeAllItems(); cur = null }
+
+    override fun open(url: String?, cacheKey: String, startMs: Long, autoplay: Boolean, meta: Track) =
+        openItem(itemFor(url, cacheKey), startMs, autoplay, meta)
+
+    private fun openItem(item: AVPlayerItem?, startMs: Long, autoplay: Boolean, meta: Track) {
         player.removeAllItems()
         next = null; nextMeta = null; nextKey = null
         cur = item; curMeta = meta; reportedError = null; lastPitchLinked = null

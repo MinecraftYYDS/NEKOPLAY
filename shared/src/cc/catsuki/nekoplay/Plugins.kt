@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -55,8 +54,10 @@ object Plugins {
     }
     fun load() = synchronized(this) {
         off = prefs.getStringSet("off", null) ?: emptySet()
+        val previous = list.value
         list.value = (dir.listFiles() ?: emptyArray()).filter { it.extension == "js" }.sortedBy { it.name }.map { JsSource(it) }
         loaded = true; bump()
+        previous.forEach(SourceSessions::invalidate)
         PlayerSnapshot.start()
         // 老版本装的插件没有授予记录：按「声明的都授予、都看过」迁移，之后更新只问新增的权限
         list.value.forEach { if (PluginPerms.granted(it.id) == null) PluginPerms.record(it.id, it.declared, it.declared) }
@@ -106,7 +107,7 @@ object Plugins {
     }
     /** 声明式页面插件渲染与交互派发（Plugin API v2） */
     suspend fun renderPage(id: String, ctx: JSONObject): JSONObject? {
-        val s = get(id)?.takeIf { on(it.id) && it.isFeature } ?: return null
+        val s = get(id)?.takeIf { on(it.id) && (it.isFeature || SourceSessions.slot(it) != null) } ?: return null
         if (!s.start() || !s.has("render")) return null
         return runCatching { s.call("render", ctx) as? JSONObject }.getOrNull()
     }
@@ -117,7 +118,7 @@ object Plugins {
         return s.call("onAction", action, payload) as? JSONObject
     }
     suspend fun dispatchPageAction(id: String, action: String, payload: JSONObject? = null): JSONObject? {
-        val s = get(id)?.takeIf { on(it.id) && it.isFeature } ?: return null
+        val s = get(id)?.takeIf { on(it.id) && (it.isFeature || SourceSessions.slot(it) != null) } ?: return null
         if (!s.start() || !s.has("onAction")) return null
         return runCatching { s.call("onAction", action, payload ?: JSONObject()) as? JSONObject }.getOrNull()
     }
@@ -172,6 +173,7 @@ object Plugins {
         } else off + id
         if (!v) { PluginExtV4.releaseDeskStyles(id); Plat.impl.lan?.stop(id, null) }
         off = nextOff
+        if (!v && target != null) SourceSessions.invalidate(target)
         prefs.edit().putStringSet("off", off).apply()
         bump()
         if (target == null || target.isSource) {
@@ -210,6 +212,7 @@ object Plugins {
         if (!s.start()) { rollback(); throw SourceError("脚本运行出错：${s.error}") }
         prefs.edit().putString("origin_$id", origin).apply()
         list.value = list.value.filter { it.id != id } + s
+        if (old != null) SourceSessions.invalidate(old)
         PluginExtV4.releaseDeskStyles(id, PluginExtV4.overlaysOf(s).filter { it.surface == "desklyric" }.map { it.fullKey }.toSet())
         val baseOff = off - id
         off = if (s.isMotion) baseOff + list.value.filter { it.isMotion && it.id != id }.map { it.id } else baseOff
@@ -225,12 +228,14 @@ object Plugins {
     /** 插件从哪来：sub:订阅脚本地址 / url:网址 / file / restore（老版本装的没有记录） */
     fun originOf(id: String): String = prefs.getString("origin_$id", null) ?: ""
     fun delete(id: String) {
-        val wasSource = get(id)?.isSource != false
-        get(id)?.close()
+        val source = get(id)
+        val wasSource = source?.isSource != false
+        source?.close()
         File(dir, "$id.js").delete()
         PluginExtV4.releaseDeskStyles(id); Plat.impl.lan?.stop(id, null)
         PluginPerms.forget(id); prefs.edit().remove("origin_$id").apply()
         list.value = list.value.filter { it.id != id }
+        if (source != null) SourceSessions.invalidate(source)
         off = off - id; prefs.edit().putStringSet("off", off).apply()
         PluginExtV4.purgeOrphanPrefs()
         bump()
@@ -302,23 +307,11 @@ object Plugins {
             else -> items.map { track(pid, it) }
         }
     }
-    /** 播放地址缓存：预加载下一首时取到的地址，真正切歌时直接用，不再请求一次（少触发风控） */
-    private class CachedStream(val s: Stream, val at: Long)
-    private val streamCache = HashMap<String, CachedStream>()
-    private val streamLock = kotlinx.coroutines.sync.Mutex()
-    private const val STREAM_TTL = 8 * 60_000L
-    /** 地址放不了（过期 / 失效）时丢掉缓存 */
-    fun forgetStream(id: String) { kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch { streamLock.withLock { streamCache.keys.removeAll { it.startsWith("$id|") } } } }
+    fun forgetStream(id: String) { scope.launch { SourcePlayback.forget(id) } }
     suspend fun stream(id: String, quality: Int): Stream {
-        val key = "$id|$quality"
-        val now = System.currentTimeMillis()
-        streamLock.withLock { streamCache[key]?.takeIf { now - it.at < STREAM_TTL } }?.let { return it.s }
-        val o = of(id).call("stream", raw(id), quality) as? JSONObject ?: throw SourceError("插件没有给出播放地址")
-        val url = o.optString("url").ifEmpty { throw SourceError(o.optString("error").ifEmpty { "插件没有给出播放地址" }) }
-        val trial = if (o.optBoolean("trial")) o.optString("message").ifEmpty { "当前只能放试听片段" } else null
-        val st = Stream(url, o.optString("ext").ifEmpty { url.substringBefore('?').substringAfterLast('.', "mp3") }, o.optInt("kbps"), o.optString("level", "standard"), trial)
-        streamLock.withLock { streamCache.entries.removeAll { now - it.value.at >= STREAM_TTL }; streamCache[key] = CachedStream(st, now) }
-        return st
+        val result = SourcePlayback.resolve(id, quality, MediaPurpose.DOWNLOAD)
+        if (result.restricted) throw SourceError("会员试听不能下载")
+        return result.requireStream()
     }
     /** 音源给的原始歌词（不经过功能插件后处理） */
     suspend fun lyricRaw(id: String): LyricData {
