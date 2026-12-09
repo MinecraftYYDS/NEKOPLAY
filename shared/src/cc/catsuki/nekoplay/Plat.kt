@@ -171,6 +171,8 @@ interface PlatImpl {
     val floatRecognize: FloatRecognize? get() = null
     /** 把歌临时放到局域网上（#46 投放）；平台不支持时为 null */
     val lan: LanHost? get() = null
+    /** 手机桌面歌词（#53）：在其他应用上层显示歌词；电脑版的悬浮窗不走这里，不支持的平台为 null */
+    val deskLyric: DeskLyricHost? get() = null
 }
 
 /** 录本机正在播放的声音（#42）：别的应用放的媒体声音，不含麦克风 */
@@ -188,6 +190,11 @@ interface FloatRecognize {
     val showing: kotlinx.coroutines.flow.StateFlow<Boolean>
     /** 返回开关函数；打开时缺的权限（上层显示、录音、录制确认）依次去申请 */
     @Composable fun toggler(): (on: Boolean) -> Unit
+}
+
+interface DeskLyricHost {
+    /** 返回开关函数；打开时缺「显示在其他应用上层」权限就先去申请，这时返回 false，授权回来后再自己打开 */
+    @Composable fun toggler(): (on: Boolean) -> Boolean
 }
 
 /** 麦克风录音（#34 听歌识曲） */

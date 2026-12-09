@@ -30,7 +30,7 @@ object Features {
         F("dl", "本地下载", "按音质下载歌曲与歌词；下载管理页", group = "library"),
         F("fx", "效果器与均衡器", "10 段均衡器、低音增强、环绕与响度", group = "audio", supported = { Plat.impl.supportsFx }),
         F("vst", "外部音频插件 (Beta)", "桌面端加载外部音频插件与悬浮窗口", desktop = true, group = "audio", supported = { Plat.impl.vst != null }),
-        F("desk", "桌面歌词", "置顶悬浮歌词窗（支持一键回正与悬停解锁）", desktop = true, group = "play"),
+        F("desk", "桌面歌词", "在其他窗口或应用上层显示歌词（支持锁定与一键回正）", group = "play", supported = { Plat.isDesktop || Plat.impl.deskLyric != null }),
         F("notify", "通知栏歌词", "播放通知与状态栏同步显示当前歌词", desktop = false, group = "play"),
         F("offset", "歌词偏移", "单首歌实时微调歌词提前 / 推后", group = "play"),
         F("card", "歌词卡片", "把选中的歌词生成分享图片", group = "play"),

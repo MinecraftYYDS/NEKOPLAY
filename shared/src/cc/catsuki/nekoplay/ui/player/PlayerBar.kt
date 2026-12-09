@@ -130,7 +130,7 @@ import kotlinx.coroutines.flow.map
             val on = t != null && t.id in liked
             BarBtn(if (on) NIcons.heart else NIcons.heartLine, on) { if (t != null) Store.toggleLike(t) { nav.toast = it } }
             BarBtn(NIcons.comment, nav.comments != null) { if (t != null) nav.comments = if (nav.comments != null) null else t }
-            if (Features.on("desk")) BarText("桌", DeskLyric.on) { DeskLyric.on = !DeskLyric.on; DeskLyric.save(); nav.toast = if (DeskLyric.on) "已打开桌面歌词" else "已关闭桌面歌词" }
+            if (Features.on("desk")) { val toggle = rememberDeskToggle(nav); BarText("桌", DeskLyric.on) { toggle(!DeskLyric.on) } }
             BarText("词", nav.side == 1) { nav.side = if (nav.side == 1) 0 else 1 }
             BarBtn(NIcons.queue, nav.side == 2) { nav.side = if (nav.side == 2) 0 else 2 }
             Spacer(Modifier.width(8.dp))

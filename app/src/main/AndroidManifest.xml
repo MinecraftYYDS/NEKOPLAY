@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 听歌识曲（#34）：只在用户点开始时录音，录音不离开设备，只上传声纹 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- 浮窗识曲（#42）：在别的应用上层放识曲小方块；内录要系统的录制确认，由前台服务持有 -->
+    <!-- 浮窗识曲（#42）和桌面歌词（#53）：在别的应用上层放识曲小方块、显示歌词；内录要系统的录制确认，由前台服务持有 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -34,6 +34,8 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
         </receiver>
+        <!-- 桌面歌词（#53）锁定后通知栏上的「解锁」「关闭」 -->
+        <receiver android:name=".DeskLyricReceiver" android:exported="false" />
         <service android:name=".PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
         </service>

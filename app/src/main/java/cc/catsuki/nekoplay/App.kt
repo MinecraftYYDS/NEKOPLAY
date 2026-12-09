@@ -17,6 +17,8 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         Plat.impl = AndroidPlat(this)
         Boot.init()
+        // 要在设置读完之后：开关、位置、锁定都从设置里来
+        AndroidDeskLyric.start(this)
     }
 
     // 图片：内存缓存 24MB，磁盘缓存 200MB；音源插件声明的 CDN 请求头（MediaHeaders）在这里附加，避免 403

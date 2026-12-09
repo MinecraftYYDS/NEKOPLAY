@@ -3,6 +3,10 @@ package cc.catsuki.nekoplay
 /** 插件页面、插件权限和画面插件（插件接口 v4）的词条；I18nDict 的 en / ja 会合并进来 */
 internal object I18nPluginDict {
     val en: Map<String, String> = mapOf(
+        "桌面歌词已锁定" to "Desktop lyrics locked", "点按这里解锁" to "Tap to unlock",
+        "在 NEKOPLAY 里隐藏" to "Hide inside NEKOPLAY", "回到本应用时先收起桌面歌词，离开后再出现" to "Hide the lyrics while NEKOPLAY is open and show them again when you leave",
+        "请允许 NEKOPLAY 显示在其他应用上层" to "Allow NEKOPLAY to display over other apps",
+        "在其他窗口或应用上层显示歌词（支持锁定与一键回正）" to "Show lyrics on top of other windows or apps (lock and re-center supported)",
         // 权限（PluginPerms）
         "本地存储" to "Local Storage", "保存插件自己的设置和缓存（与其它插件隔离）" to "Save the plugin's own settings and cache (isolated from other plugins)",
         "界面动效" to "Interface Motion", "替换界面的动画曲线与转场" to "Replace interface animation curves and transitions",
@@ -67,6 +71,10 @@ internal object I18nPluginDict {
     )
 
     val ja: Map<String, String> = mapOf(
+        "桌面歌词已锁定" to "デスクトップ歌詞をロック中", "点按这里解锁" to "タップしてロック解除",
+        "在 NEKOPLAY 里隐藏" to "NEKOPLAY の中では隠す", "回到本应用时先收起桌面歌词，离开后再出现" to "NEKOPLAY を開いている間は歌詞を隠し、離れるとまた表示します",
+        "请允许 NEKOPLAY 显示在其他应用上层" to "NEKOPLAY に「他のアプリの上に重ねて表示」を許可してください",
+        "在其他窗口或应用上层显示歌词（支持锁定与一键回正）" to "ほかのウィンドウやアプリの上に歌詞を表示（ロックと中央リセット対応）",
         // 权限（PluginPerms）
         "本地存储" to "ローカルストレージ", "保存插件自己的设置和缓存（与其它插件隔离）" to "プラグイン自身の設定とキャッシュを保存（他のプラグインとは分離）",
         "界面动效" to "UI モーション", "替换界面的动画曲线与转场" to "UI のアニメーションカーブと画面遷移を置き換える",

@@ -203,6 +203,7 @@ class CoreStateTest {
             "NEKOPLAY 经典", "桌面歌词样式", "经典样式与已启用插件样式共用同一个悬浮窗；插件停用或异常时自动回落经典样式", "画面已停用",
             "桌面歌词已切回经典样式；问题解决后到「设置 → 歌词 → 桌面歌词样式」重新选择",
             "浮窗暂不显示内容；关掉再打开、换歌或修改插件设置时会再试一次", "浮窗暂不显示内容；关掉再打开或修改插件设置时会再试一次",
+            "桌面歌词已锁定", "点按这里解锁", "在 NEKOPLAY 里隐藏", "回到本应用时先收起桌面歌词，离开后再出现", "请允许 NEKOPLAY 显示在其他应用上层",
             PluginHotkeys.ST_OK, PluginHotkeys.ST_BUSY, PluginHotkeys.ST_INVALID, PluginHotkeys.ST_CONFLICT, PluginHotkeys.ST_NO_PERM, PluginHotkeys.ST_UNSUPPORTED,
         )
         for (s in texts) {

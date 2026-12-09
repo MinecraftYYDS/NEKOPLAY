@@ -153,6 +153,7 @@ class AndroidPlat(private val ctx: Context) : PlatImpl {
     /** #42 内录：安卓 10+ 才有 AudioPlaybackCapture */
     override val deviceAudio: DeviceAudio? by lazy { if (android.os.Build.VERSION.SDK_INT >= 29) AndroidDeviceAudio(ctx) else null }
     override val floatRecognize: FloatRecognize by lazy { AndroidFloat(ctx) }
+    override val deskLyric: DeskLyricHost get() = AndroidDeskLyric
 
     override fun decodeImage(path: String, maxSide: Int): ImageBitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

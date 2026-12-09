@@ -99,7 +99,7 @@ class BtnCtx(val t: Track, val st: PlayState, val showTr: Boolean, val toggleTr:
             }
         }
         "tr" -> TextBtn("译", x.showTr) { x.toggleTr() }
-        "desk" -> TextBtn("桌", DeskLyric.on) { DeskLyric.on = !DeskLyric.on; DeskLyric.save(); nav.toast = if (DeskLyric.on) "已打开桌面歌词" else "已关闭桌面歌词" }
+        "desk" -> { val toggle = rememberDeskToggle(nav); TextBtn("桌", DeskLyric.on) { toggle(!DeskLyric.on) } }
         "mode" -> Box(Modifier.size(44.dp).press(haptic = true) { Engine.cycleMode(); nav.toast = listOf("列表循环", "单曲循环", "随机播放")[Engine.state.value.mode.ordinal] }, contentAlignment = Alignment.Center) {
             androidx.compose.animation.AnimatedContent(x.st.mode, transitionSpec = {
                 (androidx.compose.animation.scaleIn(Motion.quick(), initialScale = 0.8f) + androidx.compose.animation.fadeIn(Motion.quick())) togetherWith

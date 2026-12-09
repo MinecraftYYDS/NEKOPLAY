@@ -46,12 +46,13 @@ object DeskLyric {
     var karaoke by mutableStateOf(true)      // 逐字染色进度
     var textAlpha by mutableFloatStateOf(1f) // 歌词整体不透明度
     var bgAlpha by mutableFloatStateOf(0f)   // 常驻底板不透明度（0 = 仅悬停显示）
+    var hideInApp by mutableStateOf(true)    // 手机：回到 NEKOPLAY 时先藏起来
     /** 每次点击「回正」递增，通知桌面歌词窗口立即居中归位 */
     var resetRev by mutableIntStateOf(0); private set
 
     private val k get() = Plat.prefs("ui")
     fun load() {
-        on = k.getBoolean("dl_on", false); locked = k.getBoolean("dl_lock", false); size = k.getInt("dl_size", 30).coerceIn(18, 60)
+        on = k.getBoolean("dl_on", false); locked = k.getBoolean("dl_lock", false); size = k.getInt("dl_size", if (Plat.isDesktop) 30 else 22).coerceIn(18, 60)
         x = k.getInt("dl_x", -1); y = k.getInt("dl_y", -1); notify = k.getBoolean("lyric_notify", false); showTr = k.getBoolean("dl_tr", true)
         width = k.getInt("dl_w", 860).coerceAtLeast(320); height = k.getInt("dl_h", 140).coerceAtLeast(80)
         styleKey = k.getString("dl_style", "") ?: ""
@@ -63,6 +64,7 @@ object DeskLyric {
         karaoke = k.getBoolean("dl_kara", true)
         textAlpha = k.getFloat("dl_alpha", 1f).coerceIn(.3f, 1f)
         bgAlpha = k.getFloat("dl_bg", 0f).coerceIn(0f, .85f)
+        hideInApp = k.getBoolean("dl_hide_app", true)
     }
     fun save() {
         showTr = lineMode == 1
@@ -71,7 +73,7 @@ object DeskLyric {
             .putBoolean("lyric_notify", notify).putBoolean("dl_tr", showTr)
             .putInt("dl_lines", lineMode).putInt("dl_align", align).putInt("dl_color", colorIdx)
             .putBoolean("dl_bold", bold).putBoolean("dl_stroke", stroke).putBoolean("dl_kara", karaoke)
-            .putFloat("dl_alpha", textAlpha).putFloat("dl_bg", bgAlpha).apply()
+            .putFloat("dl_alpha", textAlpha).putFloat("dl_bg", bgAlpha).putBoolean("dl_hide_app", hideInApp).apply()
     }
     fun resetPos() { x = -1; y = -1; width = 860; height = 140; save(); resetRev++ }
 
@@ -108,6 +110,17 @@ object DeskLyric {
     }
 }
 
+/** 开关桌面歌词并提示；手机第一次打开先去要「显示在其他应用上层」权限（#53） */
+@Composable fun rememberDeskToggle(nav: Nav): (Boolean) -> Unit {
+    val host = Plat.impl.deskLyric?.toggler()
+    return remember(host, nav) {
+        { on ->
+            val done = host?.invoke(on) ?: run { DeskLyric.on = on; DeskLyric.save(); true }
+            nav.toast = when { !done -> "请允许 NEKOPLAY 显示在其他应用上层"; on -> "已打开桌面歌词"; else -> "已关闭桌面歌词" }
+        }
+    }
+}
+
 /** 设置 → 歌词 → 桌面歌词设置 子页（#26）：样式、外观、窗口；插件样式的选项由设置页接在后面 */
 fun LazyListScope.deskLyricSettings(p: Pal) {
     val pluginStyles = PluginExtV4.deskLyricOverlays()
@@ -141,7 +154,7 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
         }
     }
     item {
-        SetLine("常驻背景底板", "0% 表示仅鼠标移上去时显示背景；调高后常驻半透明底条") {
+        SetLine("常驻背景底板", if (Plat.isDesktop) "0% 表示仅鼠标移上去时显示背景；调高后常驻半透明底条" else "0% 表示仅点按歌词时显示背景；调高后常驻半透明底条") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { NSlider(DeskLyric.bgAlpha, 0f..0.85f, onDone = { DeskLyric.save() }) { DeskLyric.bgAlpha = it } }
                 Spacer(Modifier.width(10.dp)); T("${(DeskLyric.bgAlpha * 100).toInt()}%", 14, p.p, 700, mono = true)
@@ -152,9 +165,17 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
     item { SwitchRow("字体加粗", "开启使用 800 粗体，关闭使用 500 常规字重", DeskLyric.bold) { DeskLyric.bold = it; DeskLyric.save() } }
     item { SwitchRow("文字深色描边", "在浅色或复杂壁纸上保持歌词清晰可读", DeskLyric.stroke) { DeskLyric.stroke = it; DeskLyric.save() } }
     item { Group("WINDOW") }
-    item { SwitchRow("锁定桌面歌词", "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() } }
+    if (!Plat.isDesktop) item { SwitchRow("在 NEKOPLAY 里隐藏", "回到本应用时先收起桌面歌词，离开后再出现", DeskLyric.hideInApp) { DeskLyric.hideInApp = it; DeskLyric.save() } }
     item {
-        SetLine("悬浮窗位置", if (DeskLyric.x >= 0) "当前坐标：${DeskLyric.x}, ${DeskLyric.y}（点击立即水平居中回正）" else "当前为默认底部居中位置") {
+        SwitchRow("锁定桌面歌词", if (Plat.isDesktop) "锁定后不能拖动且点击穿透；鼠标移到歌词上悬停 3 秒自动弹出解锁按钮" else "锁定后不能拖动且点击穿透；在通知栏或这里解锁", DeskLyric.locked) { DeskLyric.locked = it; DeskLyric.save() }
+    }
+    item {
+        val where = when {
+            !Plat.isDesktop -> if (DeskLyric.y >= 0) "上下拖动歌词可以换位置（点击回到默认位置）" else "当前为默认位置；上下拖动歌词可以换位置"
+            DeskLyric.x >= 0 -> "当前坐标：${DeskLyric.x}, ${DeskLyric.y}（点击立即水平居中回正）"
+            else -> "当前为默认底部居中位置"
+        }
+        SetLine("悬浮窗位置", where) {
             Box(Modifier.press { DeskLyric.resetPos() }.nbf(1.dp, p.k).padding(horizontal = 12.dp, vertical = 6.dp)) { T("一键回正", 12, p.k, 700) }
         }
     }
@@ -164,7 +185,7 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
  * 悬浮歌词：当前句（唱过的部分染成主色）+ 下面一行（翻译或下一句）。
  * 字带深色描边，放在任何壁纸上都看得清；换句时新句从下面淡入。没锁时鼠标移上去出现半透明底板和控制条。
  */
-@Composable fun DeskLyricView(hover: Boolean, unlockReady: Boolean = false, unlockProgress: Float = 0f, onClose: () -> Unit) {
+@Composable fun DeskLyricView(hover: Boolean, unlockReady: Boolean = false, unlockProgress: Float = 0f, compact: Boolean = false, onClose: () -> Unit) {
     val p = c
     val st by Engine.state.collectAsState()
     val t = st.current
@@ -208,7 +229,7 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
             if (bgA > 0.005f) drawRect(p.page.copy(alpha = bgA))
             if (pv > 0f && !Look.flat) drawRect(p.k.copy(alpha = pv), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
         }) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = hAlign, verticalArrangement = Arrangement.Center) {
+        Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 8.dp else 18.dp, vertical = 6.dp), horizontalAlignment = hAlign, verticalArrangement = Arrangement.Center) {
             // 控制条：正常悬停显示完整工具栏；锁定后悬停 3 秒显示解锁与回正，悬停计时期间显示柔和倒计时条
             Row(Modifier.height(30.dp).align(Alignment.CenterHorizontally).graphicsLayer { alpha = if (showUnlockHint) .9f else panel.value }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable fun I(icon: String, on: Boolean = false, act: () -> Unit) = Box(Modifier.size(30.dp).press(.92f) { act() }.background(if (on) p.p else Color.Transparent).nbf(1.dp, p.k), contentAlignment = Alignment.Center) { NIcon(icon, 15.dp, if (on) Color.White else p.k) }
@@ -217,12 +238,13 @@ fun LazyListScope.deskLyricSettings(p: Pal) {
                     showUnlock || showUnlockHint -> DeskUnlockControls(unlockReady, unlockProgress)
                     panelVisible && !DeskLyric.locked -> {
                         I(NIcons.prev) { Engine.prev() }; I(if (st.playing) NIcons.pause else NIcons.play) { Engine.toggle() }; I(NIcons.next) { Engine.next() }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
                         L("A−") { DeskLyric.size = (DeskLyric.size - 2).coerceAtLeast(18); DeskLyric.save() }
                         L("A+") { DeskLyric.size = (DeskLyric.size + 2).coerceAtMost(60); DeskLyric.save() }
                         L(when (DeskLyric.lineMode) { 0 -> "单"; 1 -> "译"; else -> "双" }, DeskLyric.lineMode != 0) { DeskLyric.lineMode = (DeskLyric.lineMode + 1) % 3; DeskLyric.save() }
-                        L("回正") { DeskLyric.resetPos() }
-                        Spacer(Modifier.width(8.dp))
+                        // 手机上拖动换位置，控制条省出回正的位子
+                        if (!compact) L("回正") { DeskLyric.resetPos() }
+                        Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
                         I(NIcons.lock) { DeskLyric.locked = true; DeskLyric.save() }; I(NIcons.close) { onClose() }
                     }
                 }

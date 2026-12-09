@@ -121,7 +121,11 @@ internal fun LazyListScope.settingsLyricSection(nav: Nav, p: Pal) {
     item { SwitchRow("逐字高亮", "有逐字歌词的歌，当前句一个字一个字亮起来", UiPref.karaoke) { UiPref.karaoke = it; UiPref.save() } }
     item { SwitchRow("远处歌词模糊", "离当前句较远的行轻微模糊（更有层次，略耗性能）", UiPref.lyricBlur) { UiPref.lyricBlur = it; UiPref.save() } }
     if (!Plat.isDesktop && Features.on("notify")) item { SwitchRow("通知栏歌词", "播放通知里显示当前这句歌词；也会发送状态栏歌词（魅族协议，配合状态栏歌词模块）", DeskLyric.notify) { DeskLyric.notify = it; DeskLyric.save() } }
-    if (Features.on("desk")) item { SwitchRow("桌面歌词", "置顶的悬浮歌词窗：鼠标移上去可以切歌、调字号、锁定；托盘菜单也能开关", DeskLyric.on) { DeskLyric.on = it; DeskLyric.save() } }
+    if (Features.on("desk")) item {
+        val toggle = rememberDeskToggle(nav)
+        SwitchRow("桌面歌词", if (Plat.isDesktop) "置顶的悬浮歌词窗：鼠标移上去可以切歌、调字号、锁定；托盘菜单也能开关"
+            else "在其他应用上层显示歌词：点一下出现控制条，上下拖动换位置；需要「显示在其他应用上层」权限", DeskLyric.on) { toggle(it) }
+    }
     if (Features.on("desk") && DeskLyric.on) item {
         val style = PluginExtV4.deskLyricOverlays().firstOrNull { it.fullKey == DeskLyric.styleKey }?.title ?: tr("NEKOPLAY 经典")
         NavRow("桌面歌词设置", "样式、窗口外观、锁定与位置，以及插件样式的选项", style) { nav.push(Page.SetSub("desklyric")) }

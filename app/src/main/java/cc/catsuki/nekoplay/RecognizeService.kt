@@ -209,7 +209,7 @@ private class Bubble(private val svc: Service, private val onClose: () -> Unit) 
 }
 
 /** 浮窗里的 Compose 需要的生命周期和状态保存（不在 Activity 里） */
-private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
+internal class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
     private val reg = LifecycleRegistry(this)
     private val ctrl = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = reg
